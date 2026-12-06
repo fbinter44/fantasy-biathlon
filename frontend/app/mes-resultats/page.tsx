@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
 import { classement, leagues, PlayerPoints } from "@/lib/api";
 import SeasonGuard from "@/components/SeasonGuard";
+import ScoreExplainer from "@/components/ScoreExplainer";
 
 interface LeagueRank {
   league_id: string;
@@ -175,6 +176,7 @@ export default function MesResultatsPage() {
             <ScoreCard icon="🎯" label="Points Courses" value={myGlobal.race_points} />
           </div>
         )}
+        {myGlobal && <ScoreExplainer className="-mt-3 mb-6" />}
 
         {/* Classement général, indépendant des ski clubs */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">

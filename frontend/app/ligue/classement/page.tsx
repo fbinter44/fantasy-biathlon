@@ -9,6 +9,7 @@ import { buildChartData } from "@/lib/utils";
 import type { ChartRow } from "@/lib/utils";
 import { useSeason } from "@/context/SeasonContext";
 import SeasonGuard from "@/components/SeasonGuard";
+import ScoreExplainer from "@/components/ScoreExplainer";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, LabelList,
@@ -258,6 +259,8 @@ export default function ClassementSkiClubPage() {
       {/* ── Vue Classement ── */}
       {view === "classement" && (
         <>
+          <ScoreExplainer className="mb-6" />
+
           {rankData.slice(0, 3).length > 0 && (
             <section className="mb-8">
               <h2 className="text-lg font-semibold text-gray-700 mb-3">🥇 Top 3</h2>

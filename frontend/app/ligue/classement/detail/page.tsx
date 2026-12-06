@@ -9,6 +9,7 @@ import {
   GlobeScoreDetail, RaceScoreDetail,
 } from "@/lib/api";
 import Flag from "@/components/Flag";
+import ScoreExplainer from "@/components/ScoreExplainer";
 
 // ── Helpers ───────────────────────────────────────────────
 
@@ -24,10 +25,10 @@ function pts(n: number, colored = true) {
 
 function SummaryBar({ data }: { data: ScoreBreakdown }) {
   const categories = [
-    { label: "Hommes",  value: data.men_points,    color: "bg-blue-500" },
-    { label: "Femmes",  value: data.women_points,   color: "bg-pink-400" },
-    { label: "Globes",  value: data.globe_points,   color: "bg-emerald-500" },
-    { label: "Courses", value: data.race_points,    color: "bg-amber-400" },
+    { label: "Hommes",  value: data.men_points,    color: "bg-blue-500",    status: "📸 projection" },
+    { label: "Femmes",  value: data.women_points,   color: "bg-pink-400",    status: "📸 projection" },
+    { label: "Globes",  value: data.globe_points,   color: "bg-emerald-500", status: "📸 projection" },
+    { label: "Courses", value: data.race_points,    color: "bg-amber-400",   status: "✅ acquis" },
   ];
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-6">
@@ -41,9 +42,11 @@ function SummaryBar({ data }: { data: ScoreBreakdown }) {
             <div className={`h-1.5 rounded-full mb-1.5 ${c.color}`} />
             <p className="text-lg font-bold text-gray-800">{c.value}</p>
             <p className="text-xs text-gray-400">{c.label}</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">{c.status}</p>
           </div>
         ))}
       </div>
+      <ScoreExplainer className="mt-4" />
     </div>
   );
 }
@@ -62,7 +65,7 @@ function AthleteTable({ athletes, title, seasonStarted }: { athletes: AthleteSco
           <tr className="text-xs text-gray-400 border-b border-gray-100">
             <th className="text-left px-4 py-2">Rang prédit</th>
             <th className="text-left px-4 py-2">Athlète</th>
-            <th className="text-center px-4 py-2">Rang réel</th>
+            <th className="text-center px-4 py-2">Rang actuel</th>
             <th className="text-right px-4 py-2">Points</th>
           </tr>
         </thead>
@@ -303,13 +306,17 @@ function DetailScoreContent() {
         <>
           <SummaryBar data={breakdown} />
 
-          <h2 className="text-base font-semibold text-gray-700 mb-3">🏔️ Pronos Saison</h2>
+          <h2 className="text-base font-semibold text-gray-700 mb-1">🏔️ Pronos Saison</h2>
+          <p className="text-xs text-gray-400 mb-3">
+            📸 Projection d&apos;après le classement général actuel — évolue après chaque course, définitif en fin de saison.
+          </p>
           <AthleteTable athletes={breakdown.men_athletes} title="Hommes — Top 5 général" seasonStarted={breakdown.season_started} />
           <AthleteTable athletes={breakdown.women_athletes} title="Femmes — Top 5 général" seasonStarted={breakdown.season_started} />
 
           {breakdown.globes.length > 0 && <GlobeTable globes={breakdown.globes} />}
 
-          <h2 className="text-base font-semibold text-gray-700 mb-3 mt-6">🎯 Pronos Course par course</h2>
+          <h2 className="text-base font-semibold text-gray-700 mb-1 mt-6">🎯 Pronos Course par course</h2>
+          <p className="text-xs text-gray-400 mb-3">✅ Points acquis définitivement dès la publication des résultats de la course.</p>
           <RaceTable
             races={breakdown.races}
             isSelf={selectedId === user.user_id}

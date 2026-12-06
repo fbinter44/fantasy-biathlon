@@ -73,6 +73,18 @@ export default function ReglementPage() {
         <div>
           <h2 className="text-lg font-semibold text-gray-800 mb-4">🧮 Calcul des points</h2>
 
+          <div className="mb-6 p-4 bg-blue-50 border border-blue-100 rounded-xl text-sm space-y-2">
+            <p>
+              📸 <strong>Points saison = projection.</strong> Les points Top 5 et Globes ne sont attribués
+              qu&apos;en fin de saison. En cours de saison, l&apos;app les calcule <em>comme si la saison s&apos;arrêtait
+              aujourd&apos;hui</em>, d&apos;après le classement général IBU actuel : ils peuvent monter ou descendre après chaque course.
+            </p>
+            <p>
+              ✅ <strong>Points course = acquis.</strong> Un bon prono course rapporte ses points pour de bon,
+              dès la publication des résultats.
+            </p>
+          </div>
+
           {/* Top 5 */}
           <div className="mb-6">
             <h3 className="font-semibold text-gray-700 mb-2">1. Top 5 Général (Hommes &amp; Femmes)</h3>
