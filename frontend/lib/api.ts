@@ -423,9 +423,24 @@ export interface RacePronosticsResponse {
   pronos: Record<string, string>; // {race_id: ibu_id}
 }
 
+export interface LeagueRacePick {
+  user_id: string;
+  username: string;
+  ibu_id: string;
+  name: string;
+  nation: string;
+}
+
+export interface LeagueRacePronosticsResponse {
+  pronos: Record<string, LeagueRacePick[]>; // {race_id: pronos des membres} — courses commencées uniquement
+}
+
 export const racePronostics = {
   get: (token: string, season?: string) =>
     request<RacePronosticsResponse>(`/race-pronostics${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
+
+  league: (league_id: string, token: string, season?: string) =>
+    request<LeagueRacePronosticsResponse>(`/race-pronostics/league/${league_id}${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
 
   set: (race_id: string, ibu_id: string, token: string, season?: string) =>
     request<RacePronosticsResponse>(`/race-pronostics/${race_id}${season ? `?season=${season}` : ""}`, {
