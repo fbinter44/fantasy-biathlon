@@ -3,13 +3,25 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { pronostics, leagues, athletes, PronosticsResponse, AthleteResponse } from "@/lib/api";
+import {
+  pronostics, leagues, athletes, racePronostics,
+  PronosticsResponse, AthleteResponse, LeagueRacePronosticsResponse, LeagueRacePronostics,
+  LeagueVenuePronostics, LeagueRaceStatus,
+} from "@/lib/api";
 import { useSeason } from "@/context/SeasonContext";
 import { getPronosDeadline } from "@/lib/season";
 import SeasonGuard from "@/components/SeasonGuard";
 import Flag from "@/components/Flag";
 
+type View = "saison" | "courses";
 type Mode = "top5h" | "top5f" | "globesh" | "globesf";
+
+const VIEWS: { key: View; label: string }[] = [
+  { key: "saison",  label: "🏔️ Saison" },
+  { key: "courses", label: "🎯 Courses" },
+];
+
+const GENDER_LABEL: Record<string, string> = { Men: "H", Women: "F" };
 
 const MODES: { key: Mode; label: string; icon: string }[] = [
   { key: "top5h",   label: "Top 5 Hommes", icon: "🧔" },
@@ -44,6 +56,161 @@ function AthleteCell({ ibuId, map }: { ibuId: string; map: Record<string, Athlet
   );
 }
 
+const STATUS_BADGE: Record<LeagueRaceStatus, { label: string; className: string }> = {
+  a_venir:  { label: "🗓 À venir", className: "bg-gray-100 text-gray-500" },
+  en_cours: { label: "En cours",  className: "bg-blue-600 text-white animate-pulse" },
+  terminee: { label: "✅ Terminée", className: "bg-green-50 text-green-700" },
+};
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg className={`w-4 h-4 shrink-0 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+    </svg>
+  );
+}
+
+function venueStatus(venue: LeagueVenuePronostics): LeagueRaceStatus {
+  if (venue.races.every((r) => r.status === "terminee")) return "terminee";
+  if (venue.races.every((r) => r.status === "a_venir")) return "a_venir";
+  return "en_cours";
+}
+
+function formatDateRange(start: string, end: string): string {
+  const s = new Date(start);
+  const e = new Date(end);
+  if (start === end) return e.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  if (s.getMonth() === e.getMonth()) return `${s.getDate()}–${e.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`;
+  return `${s.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} – ${e.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+}
+
+function RaceRow({
+  race, nbMembers, myUserId, defaultOpen,
+}: { race: LeagueRacePronostics; nbMembers: number; myUserId?: string; defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const start = new Date(race.start_time);
+  const date = start.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+  const time = start.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const badge = STATUS_BADGE[race.status];
+  const nbCorrect = race.winner_ibu_id ? race.picks.filter((p) => p.ibu_id === race.winner_ibu_id).length : 0;
+  // Moi en premier, puis ordre alphabétique
+  const picks = [...race.picks].sort((a, b) =>
+    a.user_id === myUserId ? -1 : b.user_id === myUserId ? 1 : a.username.localeCompare(b.username)
+  );
+
+  return (
+    <div className="border-b border-gray-100 last:border-0">
+      <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 transition-colors">
+        <span className="flex flex-col w-20 shrink-0">
+          <span className="text-xs text-gray-500">{date}</span>
+          <span className="text-xs text-gray-300 font-mono">{time}</span>
+        </span>
+        <span className="text-sm font-medium text-gray-800 min-w-0 truncate">
+          {race.discipline_display} {GENDER_LABEL[race.gender] ?? race.gender}
+        </span>
+        <span className={`ml-auto shrink-0 text-xs font-medium px-2 py-0.5 rounded-full ${badge.className}`}>{badge.label}</span>
+        <Chevron open={open} />
+      </button>
+
+      {open && (
+        <div className="px-4 pb-3">
+          {race.status === "a_venir" ? (
+            <p className="text-sm text-gray-400 px-1">🔒 Les pronos du ski club seront visibles au départ de la course.</p>
+          ) : (
+            <div className="rounded-xl border border-gray-100 overflow-hidden">
+              <p className="px-4 py-2 bg-gray-50 text-xs">
+                {race.winner_name ? (
+                  <span className="text-gray-600">🏆 Vainqueur : <strong>{race.winner_name}</strong> · {nbCorrect} bon{nbCorrect > 1 ? "s" : ""} prono{nbCorrect > 1 ? "s" : ""}</span>
+                ) : (
+                  <span className="text-gray-400">⏳ Résultats pas encore disponibles</span>
+                )}
+                <span className="text-gray-400"> · {race.picks.length}/{nbMembers} membres ont pronostiqué</span>
+              </p>
+              {picks.length === 0 ? (
+                <p className="px-4 py-2.5 text-sm text-gray-400">Aucun membre n&apos;a pronostiqué cette course.</p>
+              ) : (
+                <ul className="divide-y divide-gray-50">
+                  {picks.map((p) => {
+                    const isMe = p.user_id === myUserId;
+                    const correct = !!race.winner_ibu_id && p.ibu_id === race.winner_ibu_id;
+                    return (
+                      <li key={p.user_id} className={`flex items-center gap-3 px-4 py-2 text-sm ${correct ? "bg-green-50/60" : isMe ? "bg-blue-50" : ""}`}>
+                        <span className={`w-28 sm:w-40 shrink-0 truncate ${isMe ? "font-semibold text-gray-800" : "text-gray-600"}`}>
+                          {p.username}
+                          {isMe && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs bg-blue-600 text-white font-semibold">Moi</span>}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          {p.nation && <Flag nation={p.nation} />}
+                          <span className={`truncate ${correct ? "text-green-700 font-medium" : "text-gray-800"}`}>{p.name}</span>
+                        </span>
+                        {correct && <span className="ml-auto shrink-0 text-xs text-green-600 font-medium">✅ +10 pts</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VenueSection({
+  venue, nbMembers, myUserId, defaultOpen, focusRaceId,
+}: {
+  venue: LeagueVenuePronostics; nbMembers: number; myUserId?: string; defaultOpen: boolean; focusRaceId: string | null;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const status = venueStatus(venue);
+  const badge = status === "terminee"
+    ? { label: "✅ Terminé", className: "bg-green-50 text-green-700" }
+    : status === "a_venir" ? STATUS_BADGE.a_venir : STATUS_BADGE.en_cours;
+
+  return (
+    <div className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${status === "en_cours" ? "border-blue-300 ring-1 ring-blue-200" : "border-gray-200"}`}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center gap-3 px-5 py-3 text-left transition-colors ${status === "en_cours" ? "bg-blue-50" : "hover:bg-gray-50"}`}
+      >
+        <span className="min-w-0">
+          <span className="block font-semibold text-gray-900 truncate">📍 {venue.location}</span>
+          <span className="block text-xs text-gray-500">{formatDateRange(venue.start_date, venue.end_date)} · {venue.races.length} course{venue.races.length > 1 ? "s" : ""}</span>
+        </span>
+        <span className={`ml-auto shrink-0 text-xs font-medium px-2 py-0.5 rounded-full ${badge.className}`}>{badge.label}</span>
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div className="border-t border-gray-100">
+          {venue.races.map((race) => (
+            <RaceRow
+              key={race.race_id}
+              race={race}
+              nbMembers={nbMembers}
+              myUserId={myUserId}
+              defaultOpen={race.status === "en_cours" || race.race_id === focusRaceId}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Course commencée la plus récente — ouverte par défaut, avec son week-end. */
+function lastStartedRace(venues: LeagueVenuePronostics[]): { venueId: string; raceId: string } | null {
+  let last: { venueId: string; raceId: string; start: string } | null = null;
+  for (const v of venues) {
+    for (const r of v.races) {
+      if (r.status !== "a_venir" && (!last || r.start_time > last.start)) {
+        last = { venueId: v.event_id, raceId: r.race_id, start: r.start_time };
+      }
+    }
+  }
+  return last;
+}
+
 export default function PronosSkiClubPage() {
   const { user, loading: authLoading, currentLeague } = useAuth();
   const { selected } = useSeason();
@@ -51,8 +218,21 @@ export default function PronosSkiClubPage() {
 
   const [data, setData] = useState<PronosticsResponse[]>([]);
   const [athMap, setAthMap] = useState<Record<string, AthleteResponse>>({});
+  const [view, setView] = useState<View>("saison");
   const [mode, setMode] = useState<Mode>("top5h");
   const [loading, setLoading] = useState(true);
+  // Pronos course, chargés à la première ouverture de l'onglet — `key` identifie
+  // le couple ski club/saison chargé, pour recharger si l'un des deux change
+  const [courses, setCourses] = useState<{ key: string; data: LeagueRacePronosticsResponse | null; error: string } | null>(null);
+  const coursesKey = currentLeague ? `${currentLeague.league_id}-${selected.code}` : "";
+  const coursesLoading = view === "courses" && !!coursesKey && courses?.key !== coursesKey;
+
+  useEffect(() => {
+    if (view !== "courses" || !user || !currentLeague || courses?.key === coursesKey) return;
+    racePronostics.league(currentLeague.league_id, user.token, selected.code)
+      .then((data) => setCourses({ key: coursesKey, data, error: "" }))
+      .catch((e: unknown) => setCourses({ key: coursesKey, data: null, error: e instanceof Error ? e.message : "Erreur de chargement" }));
+  }, [view, user, currentLeague, selected.code, coursesKey, courses?.key]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -94,25 +274,90 @@ export default function PronosSkiClubPage() {
   return (
     <SeasonGuard>
     <main className="max-w-7xl mx-auto px-4 py-8">
-      {/* Titre */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">🏔️ Les Pronos du Ski Club</h1>
-        {currentLeague && deadlinePassed && (
-          <p className="text-sm text-gray-500 mt-1">
-            {currentLeague.name} · {data.length} joueur{data.length > 1 ? "s" : ""}
-          </p>
-        )}
-      </div>
-
-      {currentLeague && !deadlinePassed && (
-        <div className="mb-6 p-4 bg-amber-50 border-l-4 border-amber-400 rounded-xl text-amber-800 text-sm">
-          <b>🔒</b> Les pronos des autres joueurs restent masqués jusqu&apos;à la deadline de la saison — seuls les tiens sont affichés ci-dessous.
+      {/* Titre + sélecteur Saison / Courses */}
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">🏔️ Les Pronos du Ski Club</h1>
+          {currentLeague && view === "saison" && deadlinePassed && (
+            <p className="text-sm text-gray-500 mt-1">
+              {currentLeague.name} · {data.length} joueur{data.length > 1 ? "s" : ""}
+            </p>
+          )}
+          {currentLeague && view === "courses" && (
+            <p className="text-sm text-gray-500 mt-1">{currentLeague.name}</p>
+          )}
         </div>
-      )}
+        <div className="flex bg-gray-100 p-1 rounded-xl gap-1">
+          {VIEWS.map(({ key, label: vLabel }) => (
+            <button
+              key={key}
+              onClick={() => setView(key)}
+              className={`px-5 py-2 rounded-lg text-sm font-medium transition-colors ${
+                view === key ? "bg-white shadow text-blue-600" : "text-gray-500 hover:text-gray-700"
+              }`}
+            >
+              {vLabel}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {!currentLeague && (
         <div className="mb-6 p-4 bg-blue-50 border-l-4 border-blue-400 rounded-xl text-blue-800 text-sm">
           <b>ℹ️</b> Sélectionne un ski club pour voir les pronos de ta ligue.
+        </div>
+      )}
+
+      {/* ── Vue Courses ── */}
+      {view === "courses" && currentLeague && (
+        <>
+          <p className="mb-4 text-sm text-gray-500">
+            🔒 Les pronos des membres d&apos;une course deviennent visibles dès son départ — recharge la page pour mettre à jour les statuts.
+          </p>
+          {coursesLoading ? (
+            <div className="space-y-4">
+              {[...Array(3)].map((_, i) => <div key={i} className="h-32 bg-gray-100 rounded-2xl animate-pulse" />)}
+            </div>
+          ) : courses?.error ? (
+            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">{courses.error}</div>
+          ) : !courses?.data || courses.data.venues.length === 0 ? (
+            <div className="text-center py-16 text-gray-400">
+              <p className="text-4xl mb-3">📅</p>
+              <p className="text-sm">Aucune course au calendrier pour cette saison.</p>
+            </div>
+          ) : (() => {
+            const { venues, nb_members } = courses.data;
+            const focus = lastStartedRace(venues);
+            // Week-end ouvert par défaut : celui en cours, sinon celui de la dernière course
+            // commencée, sinon (avant la 1ère course) le premier de la saison
+            const openVenueId =
+              venues.find((v) => venueStatus(v) === "en_cours")?.event_id ??
+              focus?.venueId ??
+              venues[0].event_id;
+            return (
+              <div className="space-y-4">
+                {venues.map((venue) => (
+                  <VenueSection
+                    key={`${coursesKey}-${venue.event_id}`}
+                    venue={venue}
+                    nbMembers={nb_members}
+                    myUserId={user?.user_id}
+                    defaultOpen={venue.event_id === openVenueId}
+                    focusRaceId={focus?.raceId ?? null}
+                  />
+                ))}
+              </div>
+            );
+          })()}
+        </>
+      )}
+
+      {/* ── Vue Saison ── */}
+      {view === "saison" && (
+      <>
+      {currentLeague && !deadlinePassed && (
+        <div className="mb-6 p-4 bg-amber-50 border-l-4 border-amber-400 rounded-xl text-amber-800 text-sm">
+          <b>🔒</b> Les pronos des autres joueurs restent masqués jusqu&apos;à la deadline de la saison — seuls les tiens sont affichés ci-dessous.
         </div>
       )}
 
@@ -194,6 +439,8 @@ export default function PronosSkiClubPage() {
             </table>
           </div>
         </div>
+      )}
+      </>
       )}
     </main>
     </SeasonGuard>

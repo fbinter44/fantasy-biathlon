@@ -431,8 +431,30 @@ export interface LeagueRacePick {
   nation: string;
 }
 
+export type LeagueRaceStatus = "a_venir" | "en_cours" | "terminee";
+
+export interface LeagueRacePronostics {
+  race_id: string;
+  discipline_display: string;
+  gender: string;               // "Men" | "Women"
+  start_time: string;           // ISO 8601
+  status: LeagueRaceStatus;     // en_cours = départ passé, résultats pas encore publiés
+  winner_ibu_id: string | null; // null tant que les résultats ne sont pas publiés
+  winner_name: string | null;
+  picks: LeagueRacePick[];      // toujours vide pour une course à venir
+}
+
+export interface LeagueVenuePronostics {
+  event_id: string;
+  location: string;
+  start_date: string;
+  end_date: string;
+  races: LeagueRacePronostics[];
+}
+
 export interface LeagueRacePronosticsResponse {
-  pronos: Record<string, LeagueRacePick[]>; // {race_id: pronos des membres} — courses commencées uniquement
+  nb_members: number;
+  venues: LeagueVenuePronostics[]; // ordre chronologique, comme le calendrier
 }
 
 export const racePronostics = {

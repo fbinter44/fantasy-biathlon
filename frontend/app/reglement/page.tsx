@@ -193,7 +193,7 @@ export default function ReglementPage() {
                 <li>✅ Tu peux modifier ton choix jusqu&apos;au départ de la course</li>
                 <li>🔒 Une fois la course commencée, ton pronostic est verrouillé définitivement</li>
                 <li>📊 Tes pronos course par course sont visibles dans <strong>📅 Calendrier &amp; Résultats</strong></li>
-                <li>👀 Ceux des membres de ton ski club y deviennent visibles dès le départ de la course</li>
+                <li>👀 Ceux des membres de ton ski club sont visibles dans <strong>🏔️ Pronos du Ski Club</strong> (onglet Courses) dès le départ de la course</li>
               </ul>
             </div>
           </div>

@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
-import { classement, leagues, PlayerPoints } from "@/lib/api";
+import { classement, leagues, score, PlayerPoints, RaceScoreDetail } from "@/lib/api";
 import type { VenueEvolution } from "@/lib/api";
 import { buildChartData } from "@/lib/utils";
 import type { ChartRow } from "@/lib/utils";
@@ -101,6 +102,86 @@ function EvoTooltip({ active, payload, label, fullEvolution }: EvoTooltipProps) 
   );
 }
 
+// ─── Graphe "Courses" : infobulle + détail des bons pronos au clic ───────────
+
+// Seuls les champs lus sont typés : la ligne survolée est dans payload[0].payload
+function RacesTooltip({ active, payload }: { active?: boolean; payload?: ReadonlyArray<{ payload?: unknown }> }) {
+  const player = payload?.[0]?.payload as PlayerPoints | undefined;
+  if (!active || !player) return null;
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl shadow-lg px-4 py-3 text-sm">
+      <p className="font-semibold text-gray-800">{player.username}</p>
+      <p className="text-amber-600 font-medium">{player.race_points} pts courses</p>
+      <p className="text-xs text-gray-400 mt-1">🔍 Clique pour voir ses bons pronos</p>
+    </div>
+  );
+}
+
+const GENDER_LABEL: Record<string, string> = { Men: "H", Women: "F" };
+
+function RaceWinsModal({
+  player, token, season, onClose,
+}: { player: PlayerPoints; token: string; season: string; onClose: () => void }) {
+  const [races, setRaces] = useState<RaceScoreDetail[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    score.get(player.user_id, token, season)
+      .then((b) => setRaces(b.races.filter((r) => r.correct)))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Erreur de chargement"));
+  }, [player.user_id, token, season]);
+
+  return (
+    <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center px-4" onClick={onClose}>
+      <div
+        className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[70vh] overflow-y-auto p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-semibold text-gray-900">🎯 Bons pronos course — {player.username}</h3>
+          <button onClick={onClose} className="p-1 text-gray-400 hover:text-gray-600" aria-label="Fermer">
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        {error ? (
+          <p className="text-sm text-red-600">{error}</p>
+        ) : races === null ? (
+          <div className="space-y-2">
+            {[...Array(3)].map((_, i) => <div key={i} className="h-10 bg-gray-100 rounded-lg animate-pulse" />)}
+          </div>
+        ) : races.length === 0 ? (
+          <p className="text-sm text-gray-400">Aucun bon prono course pour l&apos;instant.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {races.map((r) => (
+              <li key={r.race_id} className="flex items-center gap-3 px-3 py-2 bg-green-50/60 rounded-lg text-sm">
+                <span className="min-w-0">
+                  <span className="block text-green-700 font-medium truncate">{r.winner_name} ✅</span>
+                  <span className="block text-xs text-gray-400">
+                    {r.location} · {r.discipline_display} {GENDER_LABEL[r.gender] ?? r.gender} ·{" "}
+                    {new Date(r.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}
+                  </span>
+                </span>
+                <span className="ml-auto shrink-0 text-xs font-semibold text-blue-700">+{r.points} pts</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <Link
+          href={`/ligue/classement/detail?userId=${player.user_id}`}
+          className="block mt-4 text-sm text-blue-600 hover:text-blue-800 font-medium"
+        >
+          Voir le détail complet de ses points →
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 // ─── Composants ──────────────────────────────────────────────────────────────
 
 function PodiumCard({ player }: { player: PlayerPoints }) {
@@ -149,6 +230,7 @@ export default function ClassementSkiClubPage() {
 
   const [view, setView] = useState<View>("classement");
   const [chartMetric, setChartMetric] = useState<ChartMetric>("total");
+  const [raceWinsPlayer, setRaceWinsPlayer] = useState<PlayerPoints | null>(null);
 
   // Données classement
   const [rankData, setRankData] = useState<PlayerPoints[]>([]);
@@ -335,7 +417,7 @@ export default function ClassementSkiClubPage() {
                     tickFormatter={(name: string) => (name.length > 12 ? `${name.slice(0, 11)}…` : name)}
                   />
                   <YAxis tick={{ fontSize: 12 }} />
-                  <Tooltip />
+                  {chartMetric === "races" ? <Tooltip content={RacesTooltip} /> : <Tooltip />}
                   {chartMetric === "total" && (
                     <Bar dataKey="total_points" name="Total" fill="#3b82f6" radius={[4,4,0,0]}>
                       <LabelList dataKey="total_points" position="top" style={{ fontSize: 12 }} />
@@ -352,7 +434,14 @@ export default function ClassementSkiClubPage() {
                     </Bar>
                   )}
                   {chartMetric === "races" && (
-                    <Bar dataKey="race_points" name="Courses" fill="#f59e0b" radius={[4,4,0,0]}>
+                    <Bar
+                      dataKey="race_points"
+                      name="Courses"
+                      fill="#f59e0b"
+                      radius={[4,4,0,0]}
+                      cursor="pointer"
+                      onClick={(entry: { payload?: PlayerPoints }) => entry.payload && setRaceWinsPlayer(entry.payload)}
+                    >
                       <LabelList dataKey="race_points" position="top" style={{ fontSize: 12 }} />
                     </Bar>
                   )}
@@ -370,8 +459,21 @@ export default function ClassementSkiClubPage() {
                   </span>
                 </div>
               )}
+              {chartMetric === "races" && (
+                <p className="text-center text-xs text-gray-400 mt-2">🔍 Clique sur une barre pour voir les bons pronos du joueur</p>
+              )}
             </div>
           </section>
+
+          {raceWinsPlayer && user && (
+            <RaceWinsModal
+              key={raceWinsPlayer.user_id}
+              player={raceWinsPlayer}
+              token={user.token}
+              season={selected.code}
+              onClose={() => setRaceWinsPlayer(null)}
+            />
+          )}
         </>
       )}
 

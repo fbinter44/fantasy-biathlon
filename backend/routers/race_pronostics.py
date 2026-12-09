@@ -2,7 +2,7 @@
 Routes pronostics course par course.
 
 GET  /race-pronostics          → {race_id: ibu_id} pour l'utilisateur connecté
-GET  /race-pronostics/league/{league_id} → pronos des membres d'un ski club, courses commencées uniquement
+GET  /race-pronostics/league/{league_id} → calendrier par week-end + pronos des membres d'un ski club (courses commencées uniquement)
 PUT  /race-pronostics/{race_id} → définit le vainqueur pronostiqué d'une course
 DELETE /race-pronostics/{race_id} → supprime le pronostic d'une course
 """
@@ -14,8 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from backend.config import Settings, get_settings
 from backend.dependencies import get_current_user
 from backend.models.race_pronostics import (
-    RacePronosticBody, RacePronosticsResponse, LeagueRacePick, LeagueRacePronosticsResponse,
+    RacePronosticBody, RacePronosticsResponse,
+    LeagueRacePick, LeagueRacePronostics, LeagueVenuePronostics, LeagueRacePronosticsResponse,
 )
+from backend.routers.calendar import DISCIPLINE_DISPLAY
 from backend.services.db import (
     get_all_users,
     get_league_by_id,
@@ -25,7 +27,7 @@ from backend.services.db import (
     delete_race_pronostic,
 )
 from core.ibu.client import IBUClient
-from utils.biathlon_data import ATHLETES_BY_IBUID
+from utils.biathlon_data import ATHLETES_BY_IBUID, GENDERS_CODES, VENUES_NAMES
 from utils.sheets import parse_members
 
 router = APIRouter(prefix="/race-pronostics", tags=["race-pronostics"])
@@ -53,18 +55,19 @@ def get_my_race_pronostics(
     return RacePronosticsResponse(pronos=pronos)
 
 
-def _started_race_ids(season: str) -> list[str]:
-    """Courses dont le départ est passé — seules celles-ci exposent les pronos
-    des autres : avant le départ, ils pourraient encore être copiés."""
-    client = IBUClient(season_code=season)
-    client.competitions.load_venues()
-    now = datetime.now(timezone.utc)
-    return [
-        ep.race_id
-        for venue in client.competitions.venues
-        for ep in venue.epreuves
-        if ep.start_time <= now
-    ]
+def _athlete_name(ibu_id: str) -> str:
+    info = ATHLETES_BY_IBUID.get(ibu_id)
+    return f"{info['FamilyName']} {info['GivenName']}" if info else ibu_id
+
+
+def _winner_ibu_id(ep) -> str | None:
+    """Vainqueur d'une course commencée, None tant que les résultats ne sont
+    pas publiés — même règle que le calcul des points (backend/routers/score.py)."""
+    ep.load_results()
+    if ep.results is None or ep.results.empty:
+        return None
+    w_row = ep.results[ep.results["rank"].astype(str) == "1"]
+    return str(w_row.iloc[0]["ibu_id"]) if not w_row.empty else None
 
 
 @router.get("/league/{league_id}", response_model=LeagueRacePronosticsResponse)
@@ -85,24 +88,58 @@ def get_league_race_pronostics(
     all_pronos = get_all_race_pronostics(settings, s)
     usernames = {u["user_id"]: u["username"] for u in get_all_users(settings)}
 
-    result: dict[str, list[LeagueRacePick]] = {}
-    for race_id in _started_race_ids(s):
-        picks = []
-        for uid in members:
-            ibu_id = all_pronos.get(uid, {}).get(race_id)
-            if not ibu_id:
-                continue
-            info = ATHLETES_BY_IBUID.get(ibu_id)
-            picks.append(LeagueRacePick(
-                user_id=uid,
-                username=usernames.get(uid, uid),
-                ibu_id=ibu_id,
-                name=f"{info['FamilyName']} {info['GivenName']}" if info else ibu_id,
-                nation=info.get("NAT", "") if info else "",
+    client = IBUClient(season_code=s)
+    client.competitions.load_venues()
+    now = datetime.now(timezone.utc)
+
+    venues = []
+    for venue in client.competitions.venues:
+        if not venue.epreuves:
+            continue
+        raw_location = venue.epreuves[0].location
+        races = []
+        for ep in sorted(venue.epreuves, key=lambda e: e.start_time):
+            picks: list[LeagueRacePick] = []
+            winner_ibu = None
+            if ep.start_time > now:
+                # Avant le départ, les pronos des autres pourraient encore être
+                # copiés : on ne renvoie que le statut, jamais les choix.
+                status = "a_venir"
+            else:
+                for uid in members:
+                    ibu_id = all_pronos.get(uid, {}).get(ep.race_id)
+                    if not ibu_id:
+                        continue
+                    info = ATHLETES_BY_IBUID.get(ibu_id)
+                    picks.append(LeagueRacePick(
+                        user_id=uid,
+                        username=usernames.get(uid, uid),
+                        ibu_id=ibu_id,
+                        name=_athlete_name(ibu_id),
+                        nation=info.get("NAT", "") if info else "",
+                    ))
+                winner_ibu = _winner_ibu_id(ep)
+                status = "terminee" if winner_ibu else "en_cours"
+
+            races.append(LeagueRacePronostics(
+                race_id=ep.race_id,
+                discipline_display=DISCIPLINE_DISPLAY.get(ep.discipline, ep.discipline),
+                gender=GENDERS_CODES.get(ep.category, ep.category),
+                start_time=ep.start_time.isoformat(),
+                status=status,
+                winner_ibu_id=winner_ibu,
+                winner_name=_athlete_name(winner_ibu) if winner_ibu else None,
+                picks=picks,
             ))
-        if picks:
-            result[race_id] = picks
-    return LeagueRacePronosticsResponse(pronos=result)
+
+        venues.append(LeagueVenuePronostics(
+            event_id=venue.event_id,
+            location=VENUES_NAMES.get(raw_location, raw_location),
+            start_date=venue.start_date.isoformat(),
+            end_date=venue.end_date.isoformat(),
+            races=races,
+        ))
+    return LeagueRacePronosticsResponse(nb_members=len(members), venues=venues)
 
 
 @router.put("/{race_id}", response_model=RacePronosticsResponse)

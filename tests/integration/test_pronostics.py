@@ -9,6 +9,21 @@ deadline déjà passée (27 nov 2025), donc la visibilité "coéquipiers" y est
 déjà débloquée sans avoir à mocker la date.
 """
 
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+
+
+@pytest.fixture
+def deadline_open():
+    """Deadline fictive dans le futur, quelle que soit la saison : le "chemin
+    heureux" de l'écriture ne doit pas dépendre de la date du jour (il reposait
+    sur la vraie deadline 2627, et a cassé dès qu'elle est passée)."""
+    future = datetime.now(timezone.utc) + timedelta(days=1)
+    with patch("backend.routers.pronostics.get_pronos_deadline", return_value=future):
+        yield
+
 
 class TestGetAllPronostics:
 
@@ -135,19 +150,21 @@ class TestGetUserPronostics:
 class TestUpdateMyPronostics:
     """La saison par défaut des tests (2526) a une deadline déjà passée
     (27 nov 2025) — volontaire pour tester le verrou (voir plus bas). Les
-    tests du "chemin heureux" passent explicitement `season=2627`, dont la
-    deadline (25 nov 2026) n'est pas encore atteinte."""
+    tests du "chemin heureux" utilisent la fixture `deadline_open` (deadline
+    fictive dans le futur), pour ne dépendre d'aucune vraie date."""
 
     def test_requires_auth(self, client):
         resp = client.put("/pronostics/me", json={})
         assert resp.status_code in (401, 403)
 
+    @pytest.mark.usefixtures("deadline_open")
     def test_update_top5_h(self, client, auth_headers):
         resp = client.put("/pronostics/me?season=2627", headers=auth_headers, json={
             "top5_h": {"p1": "X1", "p2": "X2", "p3": "X3", "p4": "X4", "p5": "X5"},
         })
         assert resp.status_code == 200
 
+    @pytest.mark.usefixtures("deadline_open")
     def test_partial_update_only_top5_f(self, client, auth_headers):
         """Peut mettre à jour un seul champ sans toucher aux autres."""
         resp = client.put("/pronostics/me?season=2627", headers=auth_headers, json={
@@ -155,6 +172,7 @@ class TestUpdateMyPronostics:
         })
         assert resp.status_code == 200
 
+    @pytest.mark.usefixtures("deadline_open")
     def test_update_globes(self, client, auth_headers):
         resp = client.put("/pronostics/me?season=2627", headers=auth_headers, json={
             "globes": {

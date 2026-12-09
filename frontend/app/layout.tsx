@@ -24,7 +24,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="fr" className={`${inter.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-gray-50">
+      {/* suppressHydrationWarning : des extensions (Grammarly…) ajoutent des attributs au <body> avant React */}
+      <body className="min-h-full flex flex-col bg-gray-50" suppressHydrationWarning>
         <AuthProvider>
           <SeasonProvider>
             <Header />

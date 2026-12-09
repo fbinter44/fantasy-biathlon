@@ -2,6 +2,8 @@
 Modèles Pydantic — Pronostics course par course.
 """
 
+from typing import Literal, Optional
+
 from pydantic import BaseModel
 
 
@@ -21,5 +23,25 @@ class LeagueRacePick(BaseModel):
     nation: str
 
 
+class LeagueRacePronostics(BaseModel):
+    race_id: str
+    discipline_display: str
+    gender: str                       # "Men" | "Women"
+    start_time: str                   # ISO 8601 UTC
+    status: Literal["a_venir", "en_cours", "terminee"]  # en_cours = départ passé, résultats pas encore publiés
+    winner_ibu_id: Optional[str] = None   # None tant que les résultats ne sont pas publiés
+    winner_name: Optional[str] = None
+    picks: list[LeagueRacePick]       # pronos des membres — toujours vide pour une course à venir
+
+
+class LeagueVenuePronostics(BaseModel):
+    event_id: str
+    location: str
+    start_date: str
+    end_date: str
+    races: list[LeagueRacePronostics]  # ordre chronologique
+
+
 class LeagueRacePronosticsResponse(BaseModel):
-    pronos: dict[str, list[LeagueRacePick]]  # {race_id: pronos des membres} — courses déjà commencées uniquement
+    nb_members: int
+    venues: list[LeagueVenuePronostics]  # ordre chronologique, comme le calendrier

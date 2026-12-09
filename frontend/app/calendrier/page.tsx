@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
 import Link from "next/link";
-import { calendar, racePronostics, VenueInfo, RaceInfo, RaceResult, LeagueRacePick } from "@/lib/api";
+import { calendar, racePronostics, VenueInfo, RaceInfo, RaceResult } from "@/lib/api";
 import Flag from "@/components/Flag";
 
 // ── Helpers ──────────────────────────────────────────────
@@ -122,49 +122,6 @@ function ResultsTable({
   );
 }
 
-// ── Composant pronos du ski club (courses commencées) ─────
-
-function ClubPicks({
-  picks,
-  results,
-  leagueName,
-  myUserId,
-}: {
-  picks: LeagueRacePick[];
-  results: RaceResult[] | null;
-  leagueName: string;
-  myUserId: string;
-}) {
-  const winner = results?.find((r) => String(r.rank) === "1")?.ibu_id;
-
-  return (
-    <div className="mb-3 p-3 bg-gray-50 rounded-xl">
-      <p className="text-xs font-semibold text-gray-500 mb-2">🏔️ Pronos — {leagueName}</p>
-      {picks.length === 0 ? (
-        <p className="text-xs text-gray-400">Aucun membre n&apos;a pronostiqué cette course.</p>
-      ) : (
-        <ul className="space-y-1">
-          {picks.map((p) => {
-            const correct = !!winner && p.ibu_id === winner;
-            return (
-              <li key={p.user_id} className="flex items-center gap-2 text-sm min-w-0">
-                <span className={`w-28 shrink-0 truncate ${p.user_id === myUserId ? "font-semibold text-gray-800" : "text-gray-600"}`}>
-                  {p.username}{p.user_id === myUserId && " 👤"}
-                </span>
-                <span className="inline-flex items-center gap-1.5 min-w-0">
-                  {p.nation && <Flag nation={p.nation} />}
-                  <span className={`truncate ${correct ? "text-green-700 font-medium" : "text-gray-800"}`}>{p.name}</span>
-                  {correct && <span className="shrink-0">✅</span>}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 // ── Composant ligne de course ─────────────────────────────
 
 function RaceRow({
@@ -172,17 +129,11 @@ function RaceRow({
   token,
   season,
   predictedIbuId,
-  clubPicks,
-  leagueName,
-  myUserId,
 }: {
   race: RaceInfo;
   token: string;
   season: string;
   predictedIbuId: string;
-  clubPicks: LeagueRacePick[];
-  leagueName: string | null;  // null = aucun ski club sélectionné
-  myUserId: string;
 }) {
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<RaceResult[] | null>(null);
@@ -255,9 +206,6 @@ function RaceRow({
       {/* Résultats dépliés */}
       {open && (
         <div className="pb-3 px-1">
-          {leagueName && (
-            <ClubPicks picks={clubPicks} results={results} leagueName={leagueName} myUserId={myUserId} />
-          )}
           {error ? (
             <p className="text-xs text-red-500">{error}</p>
           ) : (
@@ -276,17 +224,11 @@ function VenueCard({
   token,
   season,
   racePronos,
-  clubPronos,
-  leagueName,
-  myUserId,
 }: {
   venue: VenueInfo;
   token: string;
   season: string;
   racePronos: Record<string, string>;
-  clubPronos: Record<string, LeagueRacePick[]>;
-  leagueName: string | null;
-  myUserId: string;
 }) {
   const ongoing = isOngoing(venue.start_date, venue.end_date);
   const allPast = venue.races.every((r) => r.is_past);
@@ -321,16 +263,7 @@ function VenueCard({
       {/* Liste des courses */}
       <div className="px-4 py-1">
         {venue.races.map((race) => (
-          <RaceRow
-            key={race.race_id}
-            race={race}
-            token={token}
-            season={season}
-            predictedIbuId={racePronos[race.race_id] ?? ""}
-            clubPicks={clubPronos[race.race_id] ?? []}
-            leagueName={leagueName}
-            myUserId={myUserId}
-          />
+          <RaceRow key={race.race_id} race={race} token={token} season={season} predictedIbuId={racePronos[race.race_id] ?? ""} />
         ))}
       </div>
     </div>
@@ -340,13 +273,12 @@ function VenueCard({
 // ── Page principale ───────────────────────────────────────
 
 export default function CalendrierPage() {
-  const { user, loading: authLoading, currentLeague } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { selected } = useSeason();
   const router = useRouter();
 
   const [venues, setVenues] = useState<VenueInfo[]>([]);
   const [racePronos, setRacePronos] = useState<Record<string, string>>({});
-  const [clubPronos, setClubPronos] = useState<Record<string, LeagueRacePick[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -362,17 +294,13 @@ export default function CalendrierPage() {
     Promise.all([
       calendar.venues(token, selected.code),
       racePronostics.get(token, selected.code).catch(() => ({ pronos: {} })),
-      currentLeague
-        ? racePronostics.league(currentLeague.league_id, token, selected.code).catch(() => ({ pronos: {} }))
-        : Promise.resolve({ pronos: {} }),
-    ]).then(([venueData, pronosData, clubData]) => {
+    ]).then(([venueData, pronosData]) => {
       setVenues(venueData);
       setRacePronos(pronosData.pronos);
-      setClubPronos(clubData.pronos);
     })
     .catch((e: unknown) => setError(e instanceof Error ? e.message : "Erreur de chargement"))
     .finally(() => setLoading(false));
-  }, [user, authLoading, router, selected.code, currentLeague]);
+  }, [user, authLoading, router, selected.code]);
 
   if (!user) return null;
 
@@ -415,9 +343,6 @@ export default function CalendrierPage() {
               token={user.token}
               season={selected.code}
               racePronos={racePronos}
-              clubPronos={clubPronos}
-              leagueName={currentLeague?.name ?? null}
-              myUserId={user.user_id}
             />
           ))}
           {venues.length === 0 && (
