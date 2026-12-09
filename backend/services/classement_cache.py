@@ -4,9 +4,9 @@ fantasy, score détaillé, priorité des athlètes dans les listes de pronos…)
 
 Ces calculs sont coûteux (DB + pandas + parfois relecture de tous les
 résultats de la saison) et identiques tant que :
-  1) les résultats IBU sous-jacents n'ont pas bougé — même règle de
-     fraîcheur que le cache des standings IBU (5h après la dernière course,
-     voir utils/cache_helpers.should_refresh_after_race) ;
+  1) les résultats IBU sous-jacents n'ont pas bougé — signalé par
+     IBUClient.get_data_version() (résultats publiés, statuts provisoire /
+     officiel, classements IBU en retard sur les courses) ;
   2) la liste des "sujets" concernés (joueurs, ou tout autre identifiant
      passé en fingerprint) n'a pas changé.
 
@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable, TypeVar
 
 from core.ibu.client import IBUClient
-from utils.cache_helpers import CACHE_CLASSEMENT_DIR, cache_path, should_refresh_after_race, save_pickle_atomic
+from utils.cache_helpers import CACHE_CLASSEMENT_DIR, cache_path, save_pickle_atomic
 
 T = TypeVar("T")
 
@@ -65,7 +65,10 @@ def get_or_compute(
     classement fantasy ; passer un autre dossier (ex. CACHE_ATHLETES_DIR) pour
     d'autres calculs dérivés des mêmes règles de fraîcheur IBU."""
     path = cache_path(cache_dir, cache_file)
-    fingerprint = _fingerprint(fingerprint_seed)
+    # La version des données IBU (résultats publiés, statuts des courses,
+    # retard des classements IBU) fait partie de l'empreinte : le moindre
+    # résultat provisoire publié invalide le cache, sans attendre 5h.
+    fingerprint = _fingerprint([*fingerprint_seed, f"ibu-data:{client.get_data_version()}"])
 
     cached = None
     if os.path.exists(path):
@@ -73,9 +76,7 @@ def get_or_compute(
             cached = pickle.load(f)
 
     if cached is not None and cached.get("fingerprint") == fingerprint:
-        last_race_end = client.get_last_race_end()
-        if not should_refresh_after_race(last_race_end, cached.get("timestamp")):
-            return cached["data"]
+        return cached["data"]
 
     data = compute_fn()
     save_pickle_atomic(path, {"data": data, "timestamp": datetime.now(timezone.utc), "fingerprint": fingerprint})

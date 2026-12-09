@@ -12,6 +12,7 @@ import { useSeason } from "@/context/SeasonContext";
 import { getPronosDeadline } from "@/lib/season";
 import SeasonGuard from "@/components/SeasonGuard";
 import Flag from "@/components/Flag";
+import RaceStatusBadge from "@/components/RaceStatusBadge";
 
 type View = "saison" | "courses";
 type Mode = "top5h" | "top5f" | "globesh" | "globesf";
@@ -56,12 +57,6 @@ function AthleteCell({ ibuId, map }: { ibuId: string; map: Record<string, Athlet
   );
 }
 
-const STATUS_BADGE: Record<LeagueRaceStatus, { label: string; className: string }> = {
-  a_venir:  { label: "🗓 À venir", className: "bg-gray-100 text-gray-500" },
-  en_cours: { label: "En cours",  className: "bg-blue-600 text-white animate-pulse" },
-  terminee: { label: "✅ Terminée", className: "bg-green-50 text-green-700" },
-};
-
 function Chevron({ open }: { open: boolean }) {
   return (
     <svg className={`w-4 h-4 shrink-0 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -73,6 +68,8 @@ function Chevron({ open }: { open: boolean }) {
 function venueStatus(venue: LeagueVenuePronostics): LeagueRaceStatus {
   if (venue.races.every((r) => r.status === "terminee")) return "terminee";
   if (venue.races.every((r) => r.status === "a_venir")) return "a_venir";
+  // Toutes courues, mais au moins une pas encore homologuée
+  if (venue.races.every((r) => r.status === "terminee" || r.status === "provisoire")) return "provisoire";
   return "en_cours";
 }
 
@@ -91,7 +88,7 @@ function RaceRow({
   const start = new Date(race.start_time);
   const date = start.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
   const time = start.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  const badge = STATUS_BADGE[race.status];
+  const provisional = race.status === "provisoire";
   const nbCorrect = race.winner_ibu_id ? race.picks.filter((p) => p.ibu_id === race.winner_ibu_id).length : 0;
   // Moi en premier, puis ordre alphabétique
   const picks = [...race.picks].sort((a, b) =>
@@ -108,7 +105,7 @@ function RaceRow({
         <span className="text-sm font-medium text-gray-800 min-w-0 truncate">
           {race.discipline_display} {GENDER_LABEL[race.gender] ?? race.gender}
         </span>
-        <span className={`ml-auto shrink-0 text-xs font-medium px-2 py-0.5 rounded-full ${badge.className}`}>{badge.label}</span>
+        <RaceStatusBadge status={race.status} className="ml-auto" />
         <Chevron open={open} />
       </button>
 
@@ -120,9 +117,13 @@ function RaceRow({
             <div className="rounded-xl border border-gray-100 overflow-hidden">
               <p className="px-4 py-2 bg-gray-50 text-xs">
                 {race.winner_name ? (
-                  <span className="text-gray-600">🏆 Vainqueur : <strong>{race.winner_name}</strong> · {nbCorrect} bon{nbCorrect > 1 ? "s" : ""} prono{nbCorrect > 1 ? "s" : ""}</span>
+                  <span className="text-gray-600">
+                    🏆 Vainqueur{provisional ? " provisoire" : ""} : <strong>{race.winner_name}</strong> · {nbCorrect} bon{nbCorrect > 1 ? "s" : ""} prono{nbCorrect > 1 ? "s" : ""}
+                  </span>
                 ) : (
-                  <span className="text-gray-400">⏳ Résultats pas encore disponibles</span>
+                  <span className="text-gray-400">
+                    {race.status === "en_cours" ? "🔴 Course en direct — résultats dès l'arrivée" : "⏳ Résultats pas encore disponibles"}
+                  </span>
                 )}
                 <span className="text-gray-400"> · {race.picks.length}/{nbMembers} membres ont pronostiqué</span>
               </p>
@@ -143,7 +144,14 @@ function RaceRow({
                           {p.nation && <Flag nation={p.nation} />}
                           <span className={`truncate ${correct ? "text-green-700 font-medium" : "text-gray-800"}`}>{p.name}</span>
                         </span>
-                        {correct && <span className="ml-auto shrink-0 text-xs text-green-600 font-medium">✅ +10 pts</span>}
+                        {correct && (
+                          <span
+                            className={`ml-auto shrink-0 text-xs font-medium ${provisional ? "text-amber-700" : "text-green-600"}`}
+                            title={provisional ? "Points provisoires, confirmés à l'homologation des résultats" : undefined}
+                          >
+                            {provisional ? "⏳ +10 pts" : "✅ +10 pts"}
+                          </span>
+                        )}
                       </li>
                     );
                   })}
@@ -164,9 +172,6 @@ function VenueSection({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const status = venueStatus(venue);
-  const badge = status === "terminee"
-    ? { label: "✅ Terminé", className: "bg-green-50 text-green-700" }
-    : status === "a_venir" ? STATUS_BADGE.a_venir : STATUS_BADGE.en_cours;
 
   return (
     <div className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${status === "en_cours" ? "border-blue-300 ring-1 ring-blue-200" : "border-gray-200"}`}>
@@ -178,7 +183,7 @@ function VenueSection({
           <span className="block font-semibold text-gray-900 truncate">📍 {venue.location}</span>
           <span className="block text-xs text-gray-500">{formatDateRange(venue.start_date, venue.end_date)} · {venue.races.length} course{venue.races.length > 1 ? "s" : ""}</span>
         </span>
-        <span className={`ml-auto shrink-0 text-xs font-medium px-2 py-0.5 rounded-full ${badge.className}`}>{badge.label}</span>
+        <RaceStatusBadge status={status} className="ml-auto" />
         <Chevron open={open} />
       </button>
       {open && (
@@ -189,7 +194,7 @@ function VenueSection({
               race={race}
               nbMembers={nbMembers}
               myUserId={myUserId}
-              defaultOpen={race.status === "en_cours" || race.race_id === focusRaceId}
+              defaultOpen={race.status === "en_cours" || race.status === "provisoire" || race.race_id === focusRaceId}
             />
           ))}
         </div>

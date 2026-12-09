@@ -11,6 +11,7 @@ import type { ChartRow } from "@/lib/utils";
 import { useSeason } from "@/context/SeasonContext";
 import SeasonGuard from "@/components/SeasonGuard";
 import ScoreExplainer from "@/components/ScoreExplainer";
+import DataStatusBanner from "@/components/DataStatusBanner";
 import { SCORE_HINTS } from "@/lib/scoreHints";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -375,6 +376,7 @@ export default function ClassementSkiClubPage() {
       {/* ── Vue Classement ── */}
       {view === "classement" && (
         <>
+          <DataStatusBanner token={user?.token} season={selected.code} />
           <ScoreExplainer className="mb-6" />
 
           {rankData.slice(0, 3).length > 0 && (

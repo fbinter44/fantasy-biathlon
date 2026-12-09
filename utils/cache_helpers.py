@@ -14,6 +14,14 @@ CACHE_STANDINGS_DIR = "cache/cache_standings"
 CACHE_CLASSEMENT_DIR = "cache/cache_classement"
 CACHE_ATHLETES_DIR = "cache/cache_athletes"
 
+# Pendant un week-end de courses : fréquence des appels IBU tant qu'une course
+# n'est pas OFFICIAL (calendrier/statuts, résultats provisoires, classements
+# généraux), et durée max de ce suivi : résultats/statuts d'une course après
+# son départ, classements IBU après la dernière course.
+LIVE_REFRESH_MINUTES = 15
+RESULTS_WINDOW_HOURS = 8
+STANDINGS_WINDOW_HOURS = 6
+
 
 def cache_path(dir, file):
     os.makedirs(dir, exist_ok=True)
@@ -100,18 +108,30 @@ def should_refresh_after_race(
     return False
 
 
-def should_refresh_calendar(venue_start, cache_timestamp, refresh_interval_hours: float = 24) -> bool:
+def should_refresh_calendar(
+    venue_start,
+    cache_timestamp,
+    refresh_interval_hours: float = 24,
+    live_races: bool = False,
+    live_interval_minutes: float = LIVE_REFRESH_MINUTES,
+) -> bool:
     """
-    Fraîcheur du calendrier d'une venue (liste de courses + horaires) — logique
-    inverse de should_refresh_after_race : le risque de changement est **avant**
-    l'événement (l'IBU peut ajuster un horaire), pas après.
+    Fraîcheur du calendrier d'une venue (liste de courses + horaires + statuts
+    IBU IsLive / ScheduleStatus / ResultStatus).
 
-    - Venue déjà passée → jamais de refresh (calendrier figé, comme une saison
-      archivée).
+    - `live_races` (au moins une course partie depuis moins de
+      RESULTS_WINDOW_HOURS et pas
+      encore OFFICIAL) → refresh fréquent (toutes les `live_interval_minutes`) :
+      c'est le calendrier qui porte le statut "en direct / provisoire /
+      officiel" de chaque course.
+    - Venue déjà passée (et plus aucune course active) → jamais de refresh.
     - Venue à venir → refresh périodique (toutes les `refresh_interval_hours`)
       pour absorber un ajustement d'horaire annoncé par l'IBU.
     """
     now = datetime.now(timezone.utc)
+
+    if live_races:
+        return cache_timestamp is None or now >= cache_timestamp + timedelta(minutes=live_interval_minutes)
 
     if venue_start is not None and now >= venue_start:
         return False
@@ -120,3 +140,45 @@ def should_refresh_calendar(venue_start, cache_timestamp, refresh_interval_hours
         return True
 
     return now >= cache_timestamp + timedelta(hours=refresh_interval_hours)
+
+
+def should_refresh_race_results(
+    start_time,
+    is_live: bool,
+    result_status,
+    cache_timestamp,
+    cached_status,
+    interval_minutes: float = LIVE_REFRESH_MINUTES,
+    window_hours: float = RESULTS_WINDOW_HOURS,
+) -> bool:
+    """
+    Fraîcheur des résultats d'une course, pilotée par les statuts IBU du
+    calendrier plutôt que par un délai fixe :
+
+    - course pas partie, ou encore en direct (IsLive) → pas d'appel : pas
+      encore de classement à récupérer ;
+    - pas de cache (ou cache antérieur au départ) → appel immédiat ;
+    - cache récupéré alors que la course était déjà OFFICIAL → figé ;
+    - la course vient de passer OFFICIAL mais le cache date d'avant → appel
+      immédiat (résultat définitif) ;
+    - sinon (résultats provisoires) → nouvel appel toutes les
+      `interval_minutes`, pendant `window_hours` après le départ au maximum.
+    """
+    now = datetime.now(timezone.utc)
+
+    if start_time is None or now < start_time or is_live:
+        return False
+
+    if cache_timestamp is None or cache_timestamp < start_time:
+        return True
+
+    if cached_status == "OFFICIAL":
+        return False
+
+    if result_status == "OFFICIAL":
+        return True
+
+    if now >= start_time + timedelta(hours=window_hours):
+        return False
+
+    return now >= cache_timestamp + timedelta(minutes=interval_minutes)

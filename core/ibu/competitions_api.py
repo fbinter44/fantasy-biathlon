@@ -1,14 +1,14 @@
-import requests
 import pandas as pd
 import pickle
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 
 from utils.cache_helpers import (
-    CACHE_VENUES_DIR, CACHE_RESULTS_DIR,
-    should_refresh_after_race, should_refresh_calendar, save_pickle_atomic,
+    CACHE_VENUES_DIR, CACHE_RESULTS_DIR, RESULTS_WINDOW_HOURS,
+    should_refresh_calendar, should_refresh_race_results, save_pickle_atomic,
 )
+from utils.ibu_http import fetch_json
 from utils.biathlon_data import RELAY_IDS, NB_VENUES_BY_SEASON, DISCIPLINE_MAP, GENDERS_CODES, DISCIPLINES_WINNERS
 
 
@@ -16,8 +16,14 @@ from utils.biathlon_data import RELAY_IDS, NB_VENUES_BY_SEASON, DISCIPLINE_MAP, 
 # EPREUVE (une course)
 # ---------------------------------------------------------
 
+RESULT_COLUMNS = ["rank", "name", "ibu_id", "nation", "points"]
+
+
 class Epreuve:
-    def __init__(self, race_id, short_desc, discipline, category, location, start_time, venue):
+    def __init__(
+        self, race_id, short_desc, discipline, category, location, start_time, venue,
+        is_live=False, schedule_status=None, result_status=None,
+    ):
         self.race_id = race_id
         self.short_desc = short_desc
         self.discipline = discipline
@@ -26,21 +32,79 @@ class Epreuve:
         self.start_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
         self.date = self.start_time.date()
         self.venue = venue
+        # Statuts IBU (endpoint Competitions) — absents des caches calendrier
+        # écrits avant leur ajout : valeurs par défaut gérées dans status().
+        self.is_live = bool(is_live)
+        self.schedule_status = schedule_status
+        self.result_status = result_status
         self.results = None
         self.cache_timestamp = None
+        self.cached_result_status = None
 
     @property
     def cache_path(self):
         os.makedirs(CACHE_RESULTS_DIR, exist_ok=True)
         return os.path.join(CACHE_RESULTS_DIR, f"{self.race_id}.pkl")
-    
+
+    def is_active(self, now=None) -> bool:
+        """Course partie depuis moins de RESULTS_WINDOW_HOURS et pas encore
+        OFFICIAL : ses statuts et résultats peuvent encore bouger."""
+        now = now or datetime.now(timezone.utc)
+        return (
+            self.start_time <= now < self.start_time + timedelta(hours=RESULTS_WINDOW_HOURS)
+            and self.result_status != "OFFICIAL"
+        )
+
+    def has_results(self) -> bool:
+        return self.results is not None and not self.results.empty
+
+    def status(self, now=None) -> str:
+        """
+        Statut affiché d'une course (résultats chargés au préalable via
+        load_results() pour les courses parties) :
+          - "a_venir"    : heure de départ pas atteinte ;
+          - "en_cours"   : IsLive et ScheduleStatus != FINISHED — ou course
+                           partie sans aucun résultat publié (garde-fou :
+                           retard au départ, statut IBU pas encore à jour) ;
+          - "provisoire" : plus en direct, résultats publiés mais pas OFFICIAL ;
+          - "terminee"   : ResultStatus OFFICIAL.
+        """
+        now = now or datetime.now(timezone.utc)
+        if now < self.start_time:
+            return "a_venir"
+        if self.is_live and self.schedule_status != "FINISHED":
+            return "en_cours"
+        if not self.has_results():
+            return "en_cours"
+        if self.result_status == "OFFICIAL":
+            return "terminee"
+        # Statut jamais devenu OFFICIAL dans notre cache (ancien cache sans
+        # statut, ou homologation après la fin du suivi) → considéré définitif.
+        if now >= self.start_time + timedelta(hours=RESULTS_WINDOW_HOURS):
+            return "terminee"
+        return "provisoire"
+
     def should_refresh(self):
         if os.path.exists(self.cache_path):
             with open(self.cache_path, "rb") as f:
                 data = pickle.load(f)
                 self.cache_timestamp = data.get("timestamp")
+                self.cached_result_status = data.get("result_status")
 
-        return should_refresh_after_race(self.start_time, self.cache_timestamp)
+        return should_refresh_race_results(
+            self.start_time, self.is_live, self.result_status,
+            self.cache_timestamp, self.cached_result_status,
+        )
+
+    def _load_cache_or_empty(self):
+        if os.path.exists(self.cache_path):
+            with open(self.cache_path, "rb") as f:
+                data = pickle.load(f)
+            self.results = data["results"]
+            self.cache_timestamp = data.get("timestamp")
+            self.cached_result_status = data.get("result_status")
+        else:
+            self.results = pd.DataFrame(columns=RESULT_COLUMNS)
 
     def load_results(self, force_refresh=False):
         # 1) Retrieve from cache if possible
@@ -49,11 +113,24 @@ class Epreuve:
                 data = pickle.load(f)
                 self.results = data["results"]
                 self.cache_timestamp = data.get("timestamp")
+                self.cached_result_status = data.get("result_status")
+                return
+        # Course pas encore partie (ou en direct) et rien en cache → pas d'appel
+        if not force_refresh and not os.path.exists(self.cache_path):
+            now = datetime.now(timezone.utc)
+            if now < self.start_time or self.is_live:
+                self.results = pd.DataFrame(columns=RESULT_COLUMNS)
                 return
         # 2) Otherwise request to the API and save to cache
         url = f"https://bw.biathlonresults.com/modules/sportapi/api/Results?RaceId={self.race_id}&Language=en"
-        data = requests.get(url).json()
-        rows = data["Results"]
+        data = fetch_json(url)
+        if not isinstance(data, dict):
+            # IBU indisponible → on garde le cache existant (ou rien) sans
+            # l'écraser : nouvelle tentative à une prochaine requête.
+            self._load_cache_or_empty()
+            return
+        # Hors classement (liste de départ, course pas encore courue) → vide
+        rows = (data.get("Results") or []) if data.get("IsResult") else []
         df = pd.DataFrame(
             {
                 "rank": [r["Rank"] for r in rows],
@@ -61,11 +138,19 @@ class Epreuve:
                 "ibu_id": [r["IBUId"] for r in rows],
                 "nation": [r["Nat"] for r in rows],
                 "points": [r["WC"] for r in rows],
-            }
+            },
+            columns=RESULT_COLUMNS,
         )
         self.results = df
+        self.cache_timestamp = datetime.now(timezone.utc)
+        # Statut au moment de l'appel : un cache récupéré OFFICIAL est figé
+        self.cached_result_status = self.result_status
 
-        save_pickle_atomic(self.cache_path, {"results": df, "timestamp": datetime.now(timezone.utc)})
+        save_pickle_atomic(self.cache_path, {
+            "results": df,
+            "timestamp": self.cache_timestamp,
+            "result_status": self.result_status,
+        })
 
         # Mise à jour du fichier de json qui stocke les dates de mise à jour des classements
         if self.should_refresh():
@@ -115,19 +200,33 @@ class CompetitionVenue:
                 cached_epreuves.append(
                     Epreuve(
                         c["race_id"], c["short_desc"], c["discipline"],
-                        c["category"], c["location"], c["start_time"], self
+                        c["category"], c["location"], c["start_time"], self,
+                        is_live=c.get("is_live", False),
+                        schedule_status=c.get("schedule_status"),
+                        result_status=c.get("result_status"),
                     )
                 )
 
         venue_start = min((e.start_time for e in cached_epreuves), default=None)
+        live_races = any(e.is_active() for e in cached_epreuves)
 
         # 2) Cache utilisable : venue passée (figée), ou pas encore due à un refresh
-        if not force_refresh and cached_epreuves and not should_refresh_calendar(venue_start, cache_timestamp):
+        if (
+            not force_refresh
+            and cached_epreuves
+            and not should_refresh_calendar(venue_start, cache_timestamp, live_races=live_races)
+        ):
             self.epreuves = cached_epreuves
         # 3) Sinon → requête à l'API et mise à jour du cache
         else:
             url = f"{self.BASE_URL}?EventId=BT{self.season_code}SWRLCP{self.event_id}&Language=EN"
-            data = requests.get(url).json()
+            data = fetch_json(url)
+            if not isinstance(data, list):
+                # IBU indisponible → calendrier en cache (même périmé) plutôt
+                # que rien ; nouvelle tentative à une prochaine requête.
+                self.epreuves = cached_epreuves
+                self._set_dates()
+                return
 
             raw = []
             self.epreuves = []
@@ -137,7 +236,10 @@ class CompetitionVenue:
 
                 ep = Epreuve(
                     c["RaceId"], c["ShortDescription"], c["DisciplineId"],
-                    c["catId"], c["Location"], c["StartTime"], self
+                    c["catId"], c["Location"], c["StartTime"], self,
+                    is_live=c.get("IsLive", False),
+                    schedule_status=c.get("ScheduleStatus"),
+                    result_status=c.get("ResultStatus"),
                 )
                 self.epreuves.append(ep)
 
@@ -149,14 +251,22 @@ class CompetitionVenue:
                         "category": c["catId"],
                         "location": c["Location"],
                         "start_time": c["StartTime"],
+                        "is_live": c.get("IsLive", False),
+                        "schedule_status": c.get("ScheduleStatus"),
+                        "result_status": c.get("ResultStatus"),
                     }
                 )
 
             save_pickle_atomic(self.cache_path, {"epreuves": raw, "timestamp": datetime.now(timezone.utc)})
 
+        self._set_dates()
+
+    def _set_dates(self):
+        # Venue sans course connue (IBU indisponible au 1er chargement) :
+        # pas de dates — les routes ignorent déjà les venues sans épreuve.
         dates = [e.date for e in self.epreuves]
-        self.start_date = min(dates)
-        self.end_date = max(dates)
+        self.start_date = min(dates, default=None)
+        self.end_date = max(dates, default=None)
 
     def load_all_results(self):
         for e in self.epreuves:

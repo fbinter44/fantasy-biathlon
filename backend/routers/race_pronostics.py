@@ -119,7 +119,9 @@ def get_league_race_pronostics(
                         nation=info.get("NAT", "") if info else "",
                     ))
                 winner_ibu = _winner_ibu_id(ep)
-                status = "terminee" if winner_ibu else "en_cours"
+                status = ep.status(now)
+                if status == "en_cours":
+                    winner_ibu = None  # pas de vainqueur affiché pendant le direct
 
             races.append(LeagueRacePronostics(
                 race_id=ep.race_id,

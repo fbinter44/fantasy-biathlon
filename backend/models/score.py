@@ -5,6 +5,8 @@ Modèles Pydantic — Détail de score joueur (décomposition point par point).
 from pydantic import BaseModel
 from typing import Optional
 
+from backend.models.calendar import RaceStatus
+
 
 class AthleteScoreDetail(BaseModel):
     predicted_rank: int        # rang prédit par le joueur (1-5)
@@ -40,6 +42,7 @@ class RaceScoreDetail(BaseModel):
     winner_name: Optional[str]
     points: int
     correct: bool
+    status: RaceStatus = "terminee"  # "provisoire" → points pas encore définitifs
 
 
 class ScoreBreakdown(BaseModel):

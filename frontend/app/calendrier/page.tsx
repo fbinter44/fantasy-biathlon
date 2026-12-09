@@ -7,6 +7,7 @@ import { useSeason } from "@/context/SeasonContext";
 import Link from "next/link";
 import { calendar, racePronostics, VenueInfo, RaceInfo, RaceResult } from "@/lib/api";
 import Flag from "@/components/Flag";
+import RaceStatusBadge from "@/components/RaceStatusBadge";
 
 // ── Helpers ──────────────────────────────────────────────
 
@@ -61,9 +62,11 @@ function isOngoing(start: string, end: string): boolean {
 function ResultsTable({
   results,
   predictedIbuId,
+  provisional,
 }: {
   results: RaceResult[];
   predictedIbuId: string;
+  provisional: boolean;
 }) {
   if (results.length === 0)
     return <p className="text-sm text-gray-400 py-3 text-center">Aucun résultat disponible.</p>;
@@ -73,9 +76,16 @@ function ResultsTable({
 
   return (
     <div className="overflow-x-auto mt-1">
+      {provisional && (
+        <p className="text-xs mb-2 px-3 py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-100">
+          ⏳ <strong>Résultats provisoires</strong> : ils peuvent encore changer (réclamations, jury) jusqu&apos;à leur homologation officielle par l&apos;IBU.
+        </p>
+      )}
       {predictedIbuId && (
         <p className={`text-xs mb-2 ${correct ? "text-green-600 font-medium" : "text-gray-400"}`}>
-          {correct ? "✅ Bon pronostic ! +10 pts" : "❌ Ton pronostic n'était pas le vainqueur"}
+          {correct
+            ? `✅ Bon pronostic ! +10 pts${provisional ? " (provisoire)" : ""}`
+            : "❌ Ton pronostic n'était pas le vainqueur"}
         </p>
       )}
       <table className="w-full text-sm">
@@ -181,8 +191,11 @@ function RaceRow({
         </div>
 
         {/* Bouton résultats */}
-        <div className="ml-auto shrink-0">
-          {race.is_past ? (
+        <div className="ml-auto shrink-0 flex items-center gap-2">
+          {(race.status === "en_cours" || race.status === "provisoire") && (
+            <RaceStatusBadge status={race.status} />
+          )}
+          {race.status === "en_cours" ? null : race.is_past ? (
             <button
               onClick={toggle}
               className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors"
@@ -209,7 +222,7 @@ function RaceRow({
           {error ? (
             <p className="text-xs text-red-500">{error}</p>
           ) : (
-            <ResultsTable results={results ?? []} predictedIbuId={predictedIbuId} />
+            <ResultsTable results={results ?? []} predictedIbuId={predictedIbuId} provisional={race.status === "provisoire"} />
           )}
         </div>
       )}

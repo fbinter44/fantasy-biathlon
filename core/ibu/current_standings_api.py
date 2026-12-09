@@ -1,12 +1,15 @@
-import requests
 import pandas as pd
 import os
 import pickle
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 
 from utils.api_helpers import DISCIPLINE_CODES
-from utils.cache_helpers import CACHE_STANDINGS_DIR, should_refresh_after_race, save_pickle_atomic
+from utils.ibu_http import fetch_json
+from utils.cache_helpers import (
+    CACHE_STANDINGS_DIR, LIVE_REFRESH_MINUTES, STANDINGS_WINDOW_HOURS,
+    should_refresh_after_race, save_pickle_atomic,
+)
 
 
 class IBUCurrentStandingsAPI:
@@ -35,17 +38,51 @@ class IBUCurrentStandingsAPI:
     def should_refresh_standings(self, last_race_end, cache_timestamp):
         return should_refresh_after_race(last_race_end, cache_timestamp)
 
+    def read_cache(self, gender, discipline) -> dict | None:
+        cache_path = self.cache_path(gender, discipline)
+        if not os.path.exists(cache_path):
+            return None
+        with open(cache_path, "rb") as f:
+            return pickle.load(f)
+
+    def is_outdated(self, gender, discipline, cached: dict | None) -> bool:
+        """
+        Le classement en cache intègre-t-il toutes les courses dont les
+        résultats sont publiés ? On compare son RaceCount IBU au nombre de
+        courses de ce genre/discipline avec résultats. Ancien cache sans
+        RaceCount → ancienne règle (5h après la dernière course).
+        """
+        if cached is None:
+            return True
+        last_race_end = self.client.get_last_race_end()
+        race_count = cached.get("race_count")
+        if race_count is None:
+            return self.should_refresh_standings(last_race_end, cached.get("timestamp"))
+        return race_count < self.client.expected_race_count(gender, discipline)
+
+    def should_refresh_cache(self, gender, discipline, cached: dict | None) -> bool:
+        """Classement en retard sur les résultats → nouvel appel toutes les
+        LIVE_REFRESH_MINUTES, pendant STANDINGS_WINDOW_HOURS après la dernière
+        course (au-delà, on arrête de retenter)."""
+        if cached is None:
+            return True
+        if not self.is_outdated(gender, discipline, cached):
+            return False
+        if cached.get("race_count") is None:
+            return True  # ancienne règle déjà évaluée dans is_outdated
+        now = datetime.now(timezone.utc)
+        last_race_end = self.client.get_last_race_end()
+        if last_race_end is None or now >= last_race_end + timedelta(hours=STANDINGS_WINDOW_HOURS):
+            return False
+        ts = cached.get("timestamp")
+        return ts is None or now >= ts + timedelta(minutes=LIVE_REFRESH_MINUTES)
+
     def get_results(self, gender, discipline, top=10, force_refresh=False):
         cache_path = self.cache_path(gender, discipline)
 
-        cached_df = None
-        cache_timestamp = None
-
-        if os.path.exists(cache_path):
-            with open(cache_path, "rb") as f:
-                data = pickle.load(f)
-                cached_df = data["standings"]
-                cache_timestamp = data.get("timestamp")
+        cached = self.read_cache(gender, discipline)
+        cached_df = cached["standings"] if cached else None
+        cache_timestamp = cached.get("timestamp") if cached else None
 
         # Récupérer la dernière course terminée via IBUClient
         last_race_end = self.client.get_last_race_end()
@@ -54,14 +91,20 @@ class IBUCurrentStandingsAPI:
         if (
             not force_refresh
             and cached_df is not None
-            and not self.should_refresh_standings(last_race_end, cache_timestamp)
+            and not self.should_refresh_cache(gender, discipline, cached)
         ):
             return cached_df
 
         # Sinon → API
         url = self._build_url(gender, discipline)
-        data = requests.get(url).json()
-        rows = data["Rows"][:top]
+        data = fetch_json(url)
+        if not isinstance(data, dict):
+            # IBU indisponible → classement en cache (même en retard), ou vide
+            # au tout premier chargement ; nouvelle tentative plus tard.
+            if cached_df is not None:
+                return cached_df
+            return pd.DataFrame(columns=["id", "rank", "name", "nation", "points"])
+        rows = (data.get("Rows") or [])[:top]
 
         df = pd.DataFrame({
             "id": [r["IBUId"] for r in rows],
@@ -71,7 +114,12 @@ class IBUCurrentStandingsAPI:
             "points": [r["Score"] for r in rows],
         })
 
-        save_pickle_atomic(cache_path, {"standings": df, "timestamp": datetime.now(timezone.utc)})
+        save_pickle_atomic(cache_path, {
+            "standings": df,
+            "timestamp": datetime.now(timezone.utc),
+            # Nombre de courses intégrées par l'IBU (0 si pas encore de course)
+            "race_count": (data.get("RaceCount") or 0) if rows else 0,
+        })
 
         # Mise à jour du fichier de json qui stocke les dates de mise à jour des classements
         if self.should_refresh_standings(last_race_end, cache_timestamp):

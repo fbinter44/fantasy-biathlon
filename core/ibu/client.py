@@ -1,9 +1,21 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .current_standings import IBUCurrentStandings
 from .competitions_api import IBUCompetitionsAPI
 from .season_results import IBUSeasonResultsBuilder
 from.evolutive_standings import IBUEvolutiveStandings
+from utils.api_helpers import DISCIPLINE_CODES
+from utils.biathlon_data import DISCIPLINE_MAP, GENDERS_CODES
+from utils.cache_helpers import LIVE_REFRESH_MINUTES, STANDINGS_WINDOW_HOURS
+
+# Discipline de classement IBU → clé DISCIPLINE_MAP (None = toutes, général)
+STANDINGS_DISCIPLINE_KEYS = {
+    "General": None,
+    "Sprint": "sprint",
+    "Pursuit": "pursuit",
+    "Individual": "individual",
+    "Mass Start": "mass_start",
+}
 
 
 class IBUClient:
@@ -74,6 +86,68 @@ class IBUClient:
             women_evolutive_standings.load_all()
             self.cumulated_standings[i]["Men"] = men_evolutive_standings
             self.cumulated_standings[i]["Women"] = women_evolutive_standings
+
+    def _ensure_results(self):
+        if not self.competitions.results_loaded:
+            self.load_results()
+
+    def all_races(self):
+        self._ensure_results()
+        return [ep for v in self.competitions.venues for ep in v.epreuves]
+
+    def expected_race_count(self, gender: str, discipline: str) -> int:
+        """Nombre de courses de ce genre ("Men"/"Women") et de cette discipline
+        de classement IBU ("General", "Sprint"…) dont les résultats sont
+        publiés — ce que le RaceCount du classement IBU doit avoir rattrapé."""
+        disc_key = STANDINGS_DISCIPLINE_KEYS.get(discipline)
+        return sum(
+            1 for ep in self.all_races()
+            if GENDERS_CODES.get(ep.category) == gender
+            and (disc_key is None or DISCIPLINE_MAP.get(ep.discipline) == disc_key)
+            and ep.has_results()
+        )
+
+    def standings_outdated(self) -> bool:
+        """True si au moins un classement IBU en cache (général ou par
+        discipline) n'intègre pas encore toutes les courses publiées."""
+        for standings in (self.current_men_standings, self.current_women_standings):
+            api = standings._api
+            for discipline in DISCIPLINE_CODES[standings.gender]:
+                if api.is_outdated(standings.gender, discipline, api.read_cache(standings.gender, discipline)):
+                    return True
+        return False
+
+    def get_data_version(self) -> str:
+        """
+        Signature des données IBU sous-jacentes aux calculs dérivés (classement
+        fantasy, scores…) : change dès qu'une course publie/modifie ses
+        résultats ou change de statut. Tant qu'un classement IBU est en retard
+        sur les résultats, on y ajoute un
+        créneau de LIVE_REFRESH_MINUTES pour forcer un recalcul périodique —
+        c'est ce recalcul qui relance le chargement des classements IBU.
+        """
+        now = datetime.now(timezone.utc)
+        parts = [
+            # Top 10 inclus : un classement provisoire corrigé (pénalité du
+            # jury…) sans changer de nombre de lignes doit aussi invalider.
+            f"{ep.race_id}:{ep.status(now)}:"
+            + (",".join(ep.results["ibu_id"].astype(str).head(10)) if ep.has_results() else "")
+            for ep in self.all_races()
+            if ep.start_time <= now
+        ]
+        if self.standings_pending():
+            parts.append(f"slot:{int(now.timestamp() // (LIVE_REFRESH_MINUTES * 60))}")
+        return "|".join(parts)
+
+    def standings_pending(self) -> bool:
+        """Classements IBU en retard sur les résultats publiés, dans les
+        STANDINGS_WINDOW_HOURS suivant la dernière course (au-delà, on ne
+        signale plus rien : ex. course annulée après coup)."""
+        now = datetime.now(timezone.utc)
+        last_race_end = self.get_last_race_end()
+        if last_race_end is None or now >= last_race_end + timedelta(hours=STANDINGS_WINDOW_HOURS):
+            return False
+        return self.standings_outdated()
 
     def get_last_race_end(self):
         """

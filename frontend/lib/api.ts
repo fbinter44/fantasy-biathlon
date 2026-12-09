@@ -335,6 +335,7 @@ export interface RaceScoreDetail {
   winner_name: string | null;
   points: number;
   correct: boolean;
+  status: RaceStatus;   // "provisoire" → points pas encore définitifs
 }
 
 export interface ScoreBreakdown {
@@ -382,6 +383,10 @@ export const classement = {
 
 // --- Calendrier & Résultats ---
 
+// a_venir → en_cours (en direct) → provisoire (résultats publiés, pas encore
+// officiels) → terminee (OFFICIAL)
+export type RaceStatus = "a_venir" | "en_cours" | "provisoire" | "terminee";
+
 export interface RaceInfo {
   race_id: string;
   short_desc: string;
@@ -390,6 +395,13 @@ export interface RaceInfo {
   gender: string;       // "Men" | "Women"
   start_time: string;   // ISO 8601
   is_past: boolean;
+  status: RaceStatus;
+}
+
+export interface DataStatus {
+  live_races: number;
+  provisional_races: number;
+  standings_pending: boolean; // classements IBU (points saison) pas encore à jour de la dernière course
 }
 
 export interface VenueInfo {
@@ -415,6 +427,9 @@ export const calendar = {
 
   results: (race_id: string, token: string, season?: string) =>
     request<RaceResult[]>(`/calendar/${race_id}/results${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
+
+  status: (token: string, season?: string) =>
+    request<DataStatus>(`/calendar/status${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
 };
 
 // --- Race pronostics ---
@@ -431,14 +446,14 @@ export interface LeagueRacePick {
   nation: string;
 }
 
-export type LeagueRaceStatus = "a_venir" | "en_cours" | "terminee";
+export type LeagueRaceStatus = RaceStatus;
 
 export interface LeagueRacePronostics {
   race_id: string;
   discipline_display: string;
   gender: string;               // "Men" | "Women"
   start_time: string;           // ISO 8601
-  status: LeagueRaceStatus;     // en_cours = départ passé, résultats pas encore publiés
+  status: LeagueRaceStatus;
   winner_ibu_id: string | null; // null tant que les résultats ne sont pas publiés
   winner_name: string | null;
   picks: LeagueRacePick[];      // toujours vide pour une course à venir

@@ -177,6 +177,7 @@ def _build_race_details(
                 winner_name=winner_name,
                 points=pts,
                 correct=correct,
+                status=ep.status(now),
             ))
     return details, total
 

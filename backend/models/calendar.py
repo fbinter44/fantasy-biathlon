@@ -2,7 +2,14 @@
 Modèles Pydantic — Calendrier & Résultats IBU.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel
+
+# Statut d'une course (voir core/ibu/competitions_api.Epreuve.status) :
+# a_venir → en_cours (IsLive) → provisoire (résultats publiés, pas OFFICIAL)
+# → terminee (OFFICIAL)
+RaceStatus = Literal["a_venir", "en_cours", "provisoire", "terminee"]
 
 
 class RaceInfo(BaseModel):
@@ -13,6 +20,14 @@ class RaceInfo(BaseModel):
     gender: str              # "Men" | "Women"
     start_time: str          # ISO 8601 UTC
     is_past: bool
+    status: RaceStatus
+
+
+class DataStatus(BaseModel):
+    """État de fraîcheur des données IBU, pour les bandeaux d'avertissement."""
+    live_races: int          # courses en direct
+    provisional_races: int   # courses avec résultats provisoires
+    standings_pending: bool  # classements IBU (points saison) pas encore à jour de la dernière course
 
 
 class VenueInfo(BaseModel):

@@ -2,9 +2,11 @@
 Modèles Pydantic — Pronostics course par course.
 """
 
-from typing import Literal, Optional
+from typing import Optional
 
 from pydantic import BaseModel
+
+from backend.models.calendar import RaceStatus
 
 
 class RacePronosticBody(BaseModel):
@@ -28,7 +30,7 @@ class LeagueRacePronostics(BaseModel):
     discipline_display: str
     gender: str                       # "Men" | "Women"
     start_time: str                   # ISO 8601 UTC
-    status: Literal["a_venir", "en_cours", "terminee"]  # en_cours = départ passé, résultats pas encore publiés
+    status: RaceStatus                # voir backend/models/calendar.RaceStatus
     winner_ibu_id: Optional[str] = None   # None tant que les résultats ne sont pas publiés
     winner_name: Optional[str] = None
     picks: list[LeagueRacePick]       # pronos des membres — toujours vide pour une course à venir

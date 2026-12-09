@@ -7,6 +7,7 @@ import { useSeason } from "@/context/SeasonContext";
 import { classement, leagues, PlayerPoints } from "@/lib/api";
 import SeasonGuard from "@/components/SeasonGuard";
 import ScoreExplainer from "@/components/ScoreExplainer";
+import DataStatusBanner from "@/components/DataStatusBanner";
 import { SCORE_HINTS, ScoreCategory } from "@/lib/scoreHints";
 
 interface LeagueRank {
@@ -180,6 +181,7 @@ export default function MesResultatsPage() {
           </div>
         )}
         {myGlobal && <ScoreExplainer className="-mt-3 mb-6" />}
+        <DataStatusBanner token={user?.token} season={selected.code} />
 
         {/* Classement général, indépendant des ski clubs */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">

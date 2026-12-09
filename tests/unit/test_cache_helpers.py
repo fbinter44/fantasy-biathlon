@@ -13,7 +13,7 @@ d'horloge) — plus lisible et robuste dans le temps.
 
 from datetime import datetime, timedelta, timezone
 
-from utils.cache_helpers import should_refresh_after_race, should_refresh_calendar
+from utils.cache_helpers import should_refresh_after_race, should_refresh_calendar, should_refresh_race_results
 
 NOW = datetime.now(timezone.utc)
 
@@ -101,3 +101,42 @@ class TestShouldRefreshCalendar:
         """venue_start=None (calendrier jamais chargé) → traité comme à
         venir, pas comme passé — sinon on ne chargerait jamais rien."""
         assert should_refresh_calendar(None, None) is True
+
+    def test_live_races_refresh_every_15min_even_if_venue_started(self):
+        """Course partie pas encore OFFICIAL → le calendrier (qui porte les
+        statuts IBU) se rafraîchit toutes les 15 min, venue commencée ou non."""
+        assert should_refresh_calendar(ago(days=1), ago(minutes=16), live_races=True) is True
+        assert should_refresh_calendar(ago(days=1), ago(minutes=5), live_races=True) is False
+
+
+# ─── should_refresh_race_results ──────────────────────────────────────────────
+
+class TestShouldRefreshRaceResults:
+
+    def test_future_race_never_fetched(self):
+        assert should_refresh_race_results(hence(hours=1), False, None, None, None) is False
+
+    def test_live_race_not_fetched(self):
+        """En direct → pas encore de classement à récupérer."""
+        assert should_refresh_race_results(ago(minutes=30), True, None, None, None) is False
+
+    def test_finished_race_no_cache_fetched_immediately(self):
+        """Plus de délai de 5h : dès la fin du direct, on récupère."""
+        assert should_refresh_race_results(ago(minutes=50), False, None, None, None) is True
+
+    def test_cache_older_than_start_refetched(self):
+        assert should_refresh_race_results(ago(hours=1), False, None, ago(hours=2), None) is True
+
+    def test_provisional_results_retried_every_15min(self):
+        assert should_refresh_race_results(ago(hours=2), False, None, ago(minutes=16), None) is True
+        assert should_refresh_race_results(ago(hours=2), False, None, ago(minutes=5), None) is False
+
+    def test_becoming_official_refetches_immediately(self):
+        assert should_refresh_race_results(ago(hours=2), False, "OFFICIAL", ago(minutes=1), None) is True
+
+    def test_cached_while_official_is_frozen(self):
+        assert should_refresh_race_results(ago(hours=2), False, "OFFICIAL", ago(hours=1), "OFFICIAL") is False
+
+    def test_never_official_stops_after_8h(self):
+        assert should_refresh_race_results(ago(hours=9), False, None, ago(hours=1), None) is False
+        assert should_refresh_race_results(ago(hours=7), False, None, ago(hours=1), None) is True

@@ -86,14 +86,14 @@ class TestFingerprint:
 # ─── get_or_compute ─────────────────────────────────────────────────────────────
 
 class FakeClient:
-    """Double minimal d'IBUClient : seul get_last_race_end() est utilisé par
+    """Double minimal d'IBUClient : seul get_data_version() est utilisé par
     get_or_compute() pour décider si le cache est encore frais."""
 
-    def __init__(self, last_race_end=None):
-        self._last_race_end = last_race_end
+    def __init__(self, data_version=""):
+        self.data_version = data_version
 
-    def get_last_race_end(self):
-        return self._last_race_end
+    def get_data_version(self):
+        return self.data_version
 
 
 class TestGetOrCompute:
@@ -109,14 +109,14 @@ class TestGetOrCompute:
         assert len(calls) == 1
 
     def test_cache_hit_with_same_seed_skips_compute_fn(self, tmp_path):
-        """Pas de course jouée (last_race_end=None) + même seed → le cache
-        déjà écrit doit être réutilisé sans rappeler compute_fn."""
+        """Données IBU inchangées + même seed → le cache déjà écrit doit être
+        réutilisé sans rappeler compute_fn."""
         calls = []
         def compute():
             calls.append(1)
             return f"data-v{len(calls)}"
 
-        client = FakeClient(last_race_end=None)
+        client = FakeClient()
         get_or_compute("test.pkl", client, ["seed1"], compute, cache_dir=str(tmp_path))
         result = get_or_compute("test.pkl", client, ["seed1"], compute, cache_dir=str(tmp_path))
 
@@ -131,40 +131,43 @@ class TestGetOrCompute:
             calls.append(1)
             return f"data-v{len(calls)}"
 
-        client = FakeClient(last_race_end=None)
+        client = FakeClient()
         get_or_compute("test.pkl", client, ["seed1"], compute, cache_dir=str(tmp_path))
         result = get_or_compute("test.pkl", client, ["seed2"], compute, cache_dir=str(tmp_path))
 
         assert result == "data-v2"
         assert len(calls) == 2
 
-    def test_stale_cache_after_race_forces_recompute(self, tmp_path):
-        """Même empreinte, mais should_refresh_after_race() dit que le cache
-        est périmé (course terminée il y a >5h, jamais rafraîchi depuis) →
-        recalcul malgré l'empreinte identique. On pré-écrit directement un
-        cache "vieux" plutôt que d'enchaîner deux appels (qui écriraient un
-        cache_timestamp "maintenant", trop frais pour retomber dans la
-        fenêtre de retry de should_refresh_after_race)."""
-        seed = ["seed1"]
-        stale_path = os.path.join(str(tmp_path), "test.pkl")
-        old_race_end = datetime.now(timezone.utc) - timedelta(hours=10)
-        with open(stale_path, "wb") as f:
-            pickle.dump({
-                "data": "data-stale",
-                "timestamp": old_race_end - timedelta(hours=1),  # caché avant la course
-                "fingerprint": _fingerprint(seed),
-            }, f)
-
+    def test_new_ibu_data_forces_recompute(self, tmp_path):
+        """Même seed, mais les données IBU ont bougé (résultat provisoire
+        publié, course passée OFFICIAL…) → recalcul immédiat, sans attendre."""
         calls = []
         def compute():
             calls.append(1)
-            return "data-fresh"
+            return f"data-v{len(calls)}"
 
-        client = FakeClient(last_race_end=old_race_end)
-        result = get_or_compute("test.pkl", client, seed, compute, cache_dir=str(tmp_path))
+        client = FakeClient(data_version="race1:en_cours:")
+        get_or_compute("test.pkl", client, ["seed1"], compute, cache_dir=str(tmp_path))
+        client.data_version = "race1:provisoire:A,B,C"
+        result = get_or_compute("test.pkl", client, ["seed1"], compute, cache_dir=str(tmp_path))
 
+        assert result == "data-v2"
+        assert len(calls) == 2
+
+    def test_old_cache_without_data_version_recomputes(self, tmp_path):
+        """Cache écrit avant l'ajout de la version des données IBU dans
+        l'empreinte → empreinte différente, donc recalcul (pas de résultat
+        périmé servi après le déploiement)."""
+        seed = ["seed1"]
+        with open(os.path.join(str(tmp_path), "test.pkl"), "wb") as f:
+            pickle.dump({
+                "data": "data-stale",
+                "timestamp": datetime.now(timezone.utc) - timedelta(hours=1),
+                "fingerprint": _fingerprint(seed),
+            }, f)
+
+        result = get_or_compute("test.pkl", FakeClient(), seed, lambda: "data-fresh", cache_dir=str(tmp_path))
         assert result == "data-fresh"
-        assert len(calls) == 1
 
     def test_different_cache_files_are_independent(self, tmp_path):
         """Deux clés de cache différentes (ex. deux ligues) ne doivent pas

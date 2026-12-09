@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.config import Settings, get_settings
 from backend.dependencies import get_current_user
-from backend.models.calendar import RaceInfo, RaceResult, VenueInfo
+from backend.models.calendar import DataStatus, RaceInfo, RaceResult, VenueInfo
 from core.ibu.client import IBUClient
 from utils.biathlon_data import DISCIPLINE_MAP, GENDERS_CODES, FLAGS, VENUES_NAMES
 
@@ -42,7 +42,9 @@ def get_calendar(
 ):
     """Retourne toutes les venues de la saison avec leurs épreuves individuelles."""
     client = _build_client(settings, season)
-    client.competitions.load_venues()
+    # Résultats chargés aussi (lecture du cache, sauf course active) : le
+    # statut provisoire / terminée en dépend.
+    client.competitions.load_venues_results()
 
     now = datetime.now(timezone.utc)
     venues_out = []
@@ -65,6 +67,7 @@ def get_calendar(
                 gender=gender,
                 start_time=ep.start_time.isoformat(),
                 is_past=ep.start_time <= now,
+                status=ep.status(now),
             ))
 
         # Tri chronologique
@@ -83,6 +86,31 @@ def get_calendar(
         ))
 
     return venues_out
+
+
+@router.get("/status", response_model=DataStatus)
+def get_data_status(
+    season: str = Query(None),
+    settings: Settings = Depends(get_settings),
+    _user_id: str = Depends(get_current_user),
+):
+    """Fraîcheur des données IBU : courses en direct / provisoires, et
+    classements IBU (points saison) pas encore à jour de la dernière course."""
+    client = _build_client(settings, season)
+    now = datetime.now(timezone.utc)
+    statuses = [ep.status(now) for ep in client.all_races()]
+    pending = client.standings_pending()
+    if pending:
+        # Classements IBU en retard (ou jamais chargés depuis le redémarrage) :
+        # on tente un rafraîchissement — l'appel IBU n'a lieu que si le cache
+        # n'a pas été rafraîchi depuis LIVE_REFRESH_MINUTES.
+        client.load_standings()
+        pending = client.standings_pending()
+    return DataStatus(
+        live_races=statuses.count("en_cours"),
+        provisional_races=statuses.count("provisoire"),
+        standings_pending=pending,
+    )
 
 
 @router.get("/{race_id}/results", response_model=list[RaceResult])
