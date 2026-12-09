@@ -11,6 +11,7 @@ import type { ChartRow } from "@/lib/utils";
 import { useSeason } from "@/context/SeasonContext";
 import SeasonGuard from "@/components/SeasonGuard";
 import ScoreExplainer from "@/components/ScoreExplainer";
+import { SCORE_HINTS } from "@/lib/scoreHints";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, LabelList,
@@ -28,11 +29,30 @@ type ChartMetric = "total" | "gender" | "globes" | "races";
 const MEDALS = ["🥇", "🥈", "🥉"];
 const COLORS = ["#3b82f6","#ec4899","#10b981","#f59e0b","#8b5cf6","#ef4444","#06b6d4","#84cc16"];
 
-const CHART_METRICS: { key: ChartMetric; label: string; icon: string }[] = [
-  { key: "total",  label: "Répartition des points", icon: "📊" },
-  { key: "gender", label: "Hommes vs Femmes",        icon: "👥" },
-  { key: "globes", label: "Globes de cristal",       icon: "🌍" },
-  { key: "races",  label: "Courses",                 icon: "🎯" },
+const CHART_METRICS: { key: ChartMetric; label: string; icon: string; caption: string }[] = [
+  { key: "total",  label: "Répartition des points", icon: "📊",
+    caption: "📸 Projection (points saison, d'après le classement général IBU actuel) + ✅ points courses acquis" },
+  { key: "gender", label: "Hommes vs Femmes",        icon: "👥",
+    caption: "📸 Projection — d'après le classement général IBU actuel, évolue après chaque course" },
+  { key: "globes", label: "Globes de cristal",       icon: "🌍",
+    caption: "📸 Projection — d'après les leaders actuels de chaque discipline, évolue après chaque course" },
+  { key: "races",  label: "Courses",                 icon: "🎯",
+    caption: "✅ Points acquis définitivement" },
+];
+
+// Couleurs "projection" vs "acquis", reprises dans le graphe Répartition
+const PROJECTION_COLOR = "#6366f1";
+const ACQUIS_COLOR = "#f59e0b";
+
+// En-têtes du tableau complet — infobulle au survol pour les colonnes de points
+const TABLE_COLUMNS: { label: string; hint?: string; icon?: string }[] = [
+  { label: "#" },
+  { label: "Joueur" },
+  { label: "Total",   ...SCORE_HINTS.total },
+  { label: "Hommes",  ...SCORE_HINTS.men },
+  { label: "Femmes",  ...SCORE_HINTS.women },
+  { label: "Globes",  ...SCORE_HINTS.globes },
+  { label: "Courses", ...SCORE_HINTS.races },
 ];
 
 // ─── Tooltip personnalisé (évolution) ────────────────────────────────────────
@@ -294,6 +314,20 @@ export default function ClassementSkiClubPage() {
     load();
   }, [view, evoLoaded, user, currentLeague, selected.code]);
 
+  // Graphe Répartition : part "acquis" (courses, à la base) vs "projection" (points
+  // saison, au-dessus). Le total s'affiche sur le segment du haut : la projection,
+  // ou les points acquis si la projection est à 0. Décidé ici, ligne par ligne :
+  // Recharts saute les segments vides, l'index d'une étiquette n'est pas fiable.
+  const chartRows = rankData.map((p) => {
+    const projection = p.men_points + p.women_points + p.globe_points;
+    return {
+      ...p,
+      projection_points: projection,
+      label_on_projection: projection > 0 ? p.total_points : null,
+      label_on_acquis: projection === 0 && p.race_points > 0 ? p.total_points : null,
+    };
+  });
+
   const venues = chartData.map((r) => r.venue as string);
   const pivot = players.map((username) => {
     const row: Record<string, string | number> = { Joueur: username };
@@ -358,8 +392,14 @@ export default function ClassementSkiClubPage() {
               <table className="w-full text-sm">
                 <thead className="bg-gray-50">
                   <tr>
-                    {["#", "Joueur", "Total", "Hommes", "Femmes", "Globes", "Courses"].map((h) => (
-                      <th key={h} className="text-left px-4 py-3 font-medium text-gray-600">{h}</th>
+                    {TABLE_COLUMNS.map(({ label: h, hint, icon }) => (
+                      <th key={h} className="text-left px-4 py-3 font-medium text-gray-600">
+                        {hint ? (
+                          <span title={hint} className="cursor-help border-b border-dotted border-gray-400 whitespace-nowrap">
+                            {h} <span className="text-xs">{icon}</span>
+                          </span>
+                        ) : h}
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -405,9 +445,12 @@ export default function ClassementSkiClubPage() {
                 ))}
               </div>
             </div>
+            <p className="text-xs text-gray-500 -mt-1 mb-3">
+              {CHART_METRICS.find((m) => m.key === chartMetric)?.caption}
+            </p>
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <ResponsiveContainer key={viewportWidth} width="100%" height={300}>
-                <BarChart data={rankData} margin={{ top: 20, right: 12, left: 0, bottom: 45 }}>
+                <BarChart data={chartRows} margin={{ top: 20, right: 12, left: 0, bottom: 45 }}>
                   <XAxis
                     dataKey="username"
                     tick={{ fontSize: 12 }}
@@ -418,11 +461,17 @@ export default function ClassementSkiClubPage() {
                   />
                   <YAxis tick={{ fontSize: 12 }} />
                   {chartMetric === "races" ? <Tooltip content={RacesTooltip} /> : <Tooltip />}
-                  {chartMetric === "total" && (
-                    <Bar dataKey="total_points" name="Total" fill="#3b82f6" radius={[4,4,0,0]}>
-                      <LabelList dataKey="total_points" position="top" style={{ fontSize: 12 }} />
-                    </Bar>
-                  )}
+                  {/* Barres empilées : acquis à la base, projection au-dessus. Le total est
+                      porté par le segment du haut (voir label_on_* dans chartRows) — un
+                      segment de hauteur 0 n'affiche pas d'étiquette. */}
+                  {chartMetric === "total" && [
+                    <Bar key="acquis" dataKey="race_points" name="✅ Acquis" stackId="total" fill={ACQUIS_COLOR}>
+                      <LabelList dataKey="label_on_acquis" position="top" style={{ fontSize: 12 }} />
+                    </Bar>,
+                    <Bar key="projection" dataKey="projection_points" name="📸 Projection" stackId="total" fill={PROJECTION_COLOR} radius={[4,4,0,0]}>
+                      <LabelList dataKey="label_on_projection" position="top" style={{ fontSize: 12 }} />
+                    </Bar>,
+                  ]}
                   {/* Tableau, pas <>...</> : Recharts lit children directement et ne déplie pas les Fragments */}
                   {chartMetric === "gender" && [
                     <Bar key="men" dataKey="men_points" name="Hommes" fill="#3b82f6" radius={[4,4,0,0]} />,
@@ -449,6 +498,16 @@ export default function ClassementSkiClubPage() {
               </ResponsiveContainer>
               {/* Légende maison, en dehors du SVG : sous les étiquettes de joueurs
                   (inclinées), jamais en compétition d'espace avec elles. */}
+              {chartMetric === "total" && (
+                <div className="flex items-center justify-center gap-4 mt-2 text-xs text-gray-600">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: ACQUIS_COLOR }} /> ✅ Acquis (Courses)
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: PROJECTION_COLOR }} /> 📸 Projection (Hommes + Femmes + Globes)
+                  </span>
+                </div>
+              )}
               {chartMetric === "gender" && (
                 <div className="flex items-center justify-center gap-4 mt-2 text-xs text-gray-600">
                   <span className="flex items-center gap-1.5">

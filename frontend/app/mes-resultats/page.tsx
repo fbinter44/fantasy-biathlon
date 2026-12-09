@@ -7,6 +7,7 @@ import { useSeason } from "@/context/SeasonContext";
 import { classement, leagues, PlayerPoints } from "@/lib/api";
 import SeasonGuard from "@/components/SeasonGuard";
 import ScoreExplainer from "@/components/ScoreExplainer";
+import { SCORE_HINTS, ScoreCategory } from "@/lib/scoreHints";
 
 interface LeagueRank {
   league_id: string;
@@ -19,27 +20,29 @@ const EDGE_SIZE = 3;      // nb de joueurs affichés en haut / en bas
 const NEIGHBOR_SIZE = 1;  // nb de voisins affichés autour de mon rang
 
 function ScoreCard({
-  icon, label, value, highlight = false,
-}: { icon: string; label: string; value: number; highlight?: boolean }) {
+  icon, label, value, category, highlight = false,
+}: { icon: string; label: string; value: number; category: ScoreCategory; highlight?: boolean }) {
+  const { icon: statusIcon, hint } = SCORE_HINTS[category];
   return (
-    <div className={`min-w-0 rounded-2xl border shadow-sm p-4 text-center ${
+    <div title={hint} className={`min-w-0 rounded-2xl border shadow-sm p-4 text-center cursor-help ${
       highlight ? "bg-blue-50 border-blue-200" : "bg-white border-gray-200"
     }`}>
       <div className="text-2xl mb-1">{icon}</div>
       <div className={`text-lg font-bold ${highlight ? "text-blue-700" : "text-gray-900"}`}>{value}</div>
       <div className="text-xs text-gray-400">{label}</div>
+      <div className="text-[11px] text-gray-400 mt-0.5">{statusIcon} {category === "races" ? "acquis" : "projection"}</div>
     </div>
   );
 }
 
 type SortKey = "total_points" | "men_points" | "women_points" | "globe_points" | "race_points";
 
-const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: "total_points", label: "Total" },
-  { key: "men_points",   label: "Hommes" },
-  { key: "women_points", label: "Femmes" },
-  { key: "globe_points", label: "Globes" },
-  { key: "race_points",  label: "Courses" },
+const COLUMNS: { key: SortKey; label: string; category: ScoreCategory }[] = [
+  { key: "total_points", label: "Total",   category: "total" },
+  { key: "men_points",   label: "Hommes",  category: "men" },
+  { key: "women_points", label: "Femmes",  category: "women" },
+  { key: "globe_points", label: "Globes",  category: "globes" },
+  { key: "race_points",  label: "Courses", category: "races" },
 ];
 
 export default function MesResultatsPage() {
@@ -169,11 +172,11 @@ export default function MesResultatsPage() {
         {/* Détail du score */}
         {myGlobal && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
-            <ScoreCard icon="🏆" label="Total" value={myGlobal.total_points} highlight />
-            <ScoreCard icon="🧔" label="Points Hommes" value={myGlobal.men_points} />
-            <ScoreCard icon="👩" label="Points Femmes" value={myGlobal.women_points} />
-            <ScoreCard icon="🌍" label="Points Globes" value={myGlobal.globe_points} />
-            <ScoreCard icon="🎯" label="Points Courses" value={myGlobal.race_points} />
+            <ScoreCard icon="🏆" label="Total" value={myGlobal.total_points} category="total" highlight />
+            <ScoreCard icon="🧔" label="Points Hommes" value={myGlobal.men_points} category="men" />
+            <ScoreCard icon="👩" label="Points Femmes" value={myGlobal.women_points} category="women" />
+            <ScoreCard icon="🌍" label="Points Globes" value={myGlobal.globe_points} category="globes" />
+            <ScoreCard icon="🎯" label="Points Courses" value={myGlobal.race_points} category="races" />
           </div>
         )}
         {myGlobal && <ScoreExplainer className="-mt-3 mb-6" />}
@@ -205,11 +208,13 @@ export default function MesResultatsPage() {
                     <th key={col.key} className="py-2 px-2 font-medium">
                       <button
                         onClick={() => toggleSort(col.key)}
-                        className={`flex items-center gap-1 hover:text-gray-700 transition-colors ${
+                        title={SCORE_HINTS[col.category].hint}
+                        className={`flex items-center gap-1 whitespace-nowrap hover:text-gray-700 transition-colors ${
                           sortKey === col.key ? "text-blue-600 font-semibold" : ""
                         }`}
                       >
-                        {col.label}
+                        <span className="border-b border-dotted border-gray-400">{col.label}</span>
+                        <span className="text-xs">{SCORE_HINTS[col.category].icon}</span>
                         {sortKey === col.key && <span>{sortDir === "desc" ? "▼" : "▲"}</span>}
                       </button>
                     </th>
