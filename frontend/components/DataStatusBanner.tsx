@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { calendar, DataStatus } from "@/lib/api";
 
 /**
- * Bandeau d'avertissement sur la fraîcheur des données IBU : course en
- * direct, résultats provisoires, classements IBU (points saison) pas encore
+ * Bandeau d'avertissement sur la fraîcheur des données IBU : résultats
+ * provisoires, classements IBU (points saison) pas encore
  * à jour de la dernière course. N'affiche rien quand tout est définitif.
  */
 export default function DataStatusBanner({ token, season }: { token?: string; season: string }) {
@@ -22,10 +22,8 @@ export default function DataStatusBanner({ token, season }: { token?: string; se
 
   if (!status) return null;
 
+  // Les courses en direct sont signalées par la bottom sheet (LiveRaceSheet)
   const messages: string[] = [];
-  if (status.live_races > 0) {
-    messages.push(`🔴 ${status.live_races > 1 ? `${status.live_races} courses en direct` : "Course en direct"} : les points arrivent dès la publication des résultats.`);
-  }
   if (status.provisional_races > 0) {
     messages.push(
       `⏳ ${status.provisional_races} course${status.provisional_races > 1 ? "s" : ""} aux résultats provisoires : les points course correspondants peuvent encore changer jusqu'à l'homologation officielle.`

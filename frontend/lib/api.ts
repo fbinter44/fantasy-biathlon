@@ -398,7 +398,17 @@ export interface RaceInfo {
   status: RaceStatus;
 }
 
+export interface LiveRace {
+  race_id: string;
+  discipline_display: string;
+  gender: string;               // "Men" | "Women"
+  location: string;
+  start_time: string;           // ISO 8601
+  my_pick_name: string | null;  // null = pas de prono
+}
+
 export interface DataStatus {
+  live: LiveRace[];
   live_races: number;
   provisional_races: number;
   standings_pending: boolean; // classements IBU (points saison) pas encore à jour de la dernière course

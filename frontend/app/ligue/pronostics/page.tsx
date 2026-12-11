@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import {
   pronostics, leagues, athletes, racePronostics,
@@ -216,14 +216,26 @@ function lastStartedRace(venues: LeagueVenuePronostics[]): { venueId: string; ra
   return last;
 }
 
+// Wrapper Suspense (requis pour useSearchParams en App Router)
 export default function PronosSkiClubPage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center items-center min-h-[60vh] text-gray-400">Chargement...</div>}>
+      <PronosSkiClubContent />
+    </Suspense>
+  );
+}
+
+function PronosSkiClubContent() {
   const { user, loading: authLoading, currentLeague } = useAuth();
   const { selected } = useSeason();
   const router = useRouter();
 
   const [data, setData] = useState<PronosticsResponse[]>([]);
   const [athMap, setAthMap] = useState<Record<string, AthleteResponse>>({});
-  const [view, setView] = useState<View>("saison");
+  // ?vue=courses → ouverture directe sur l'onglet Courses (lien de la bottom
+  // sheet "En direct")
+  const searchParams = useSearchParams();
+  const [view, setView] = useState<View>(searchParams.get("vue") === "courses" ? "courses" : "saison");
   const [mode, setMode] = useState<Mode>("top5h");
   const [loading, setLoading] = useState(true);
   // Pronos course, chargés à la première ouverture de l'onglet — `key` identifie

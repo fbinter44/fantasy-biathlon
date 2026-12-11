@@ -23,8 +23,19 @@ class RaceInfo(BaseModel):
     status: RaceStatus
 
 
+class LiveRace(BaseModel):
+    """Course en direct, pour la bottom sheet "En direct"."""
+    race_id: str
+    discipline_display: str  # "Sprint" | "Poursuite" | …
+    gender: str              # "Men" | "Women"
+    location: str
+    start_time: str          # ISO 8601 UTC
+    my_pick_name: str | None = None  # prono course du joueur connecté (None = pas de prono)
+
+
 class DataStatus(BaseModel):
     """État de fraîcheur des données IBU, pour les bandeaux d'avertissement."""
+    live: list[LiveRace] = []
     live_races: int          # courses en direct
     provisional_races: int   # courses avec résultats provisoires
     standings_pending: bool  # classements IBU (points saison) pas encore à jour de la dernière course

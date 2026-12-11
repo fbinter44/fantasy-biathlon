@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.config import Settings, get_settings
 from backend.dependencies import get_current_user
-from backend.models.calendar import DataStatus, RaceInfo, RaceResult, VenueInfo
+from backend.models.calendar import DataStatus, LiveRace, RaceInfo, RaceResult, VenueInfo
+from backend.services.db import get_race_pronostics_by_user
 from core.ibu.client import IBUClient
-from utils.biathlon_data import DISCIPLINE_MAP, GENDERS_CODES, FLAGS, VENUES_NAMES
+from utils.biathlon_data import ATHLETES_BY_IBUID, DISCIPLINE_MAP, GENDERS_CODES, FLAGS, VENUES_NAMES
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 
@@ -92,13 +93,33 @@ def get_calendar(
 def get_data_status(
     season: str = Query(None),
     settings: Settings = Depends(get_settings),
-    _user_id: str = Depends(get_current_user),
+    user_id: str = Depends(get_current_user),
 ):
     """Fraîcheur des données IBU : courses en direct / provisoires, et
     classements IBU (points saison) pas encore à jour de la dernière course."""
-    client = _build_client(settings, season)
+    s = season or settings.ibu_season_code
+    client = _build_client(settings, s)
     now = datetime.now(timezone.utc)
-    statuses = [ep.status(now) for ep in client.all_races()]
+    races = sorted(client.all_races(), key=lambda e: e.start_time)
+    statuses = [ep.status(now) for ep in races]
+
+    live = []
+    live_eps = [ep for ep, st in zip(races, statuses) if st == "en_cours"]
+    if live_eps:
+        # Requête DB seulement pendant un direct (rare) : pronos du joueur
+        my_pronos = get_race_pronostics_by_user(user_id, settings, s)
+        for ep in live_eps:
+            pick = my_pronos.get(ep.race_id)
+            info = ATHLETES_BY_IBUID.get(pick) if pick else None
+            live.append(LiveRace(
+                race_id=ep.race_id,
+                discipline_display=DISCIPLINE_DISPLAY.get(ep.discipline, ep.discipline),
+                gender=GENDERS_CODES.get(ep.category, ep.category),
+                location=VENUES_NAMES.get(ep.location, ep.location),
+                start_time=ep.start_time.isoformat(),
+                my_pick_name=(f"{info['FamilyName']} {info['GivenName']}" if info else pick) if pick else None,
+            ))
+
     pending = client.standings_pending()
     if pending:
         # Classements IBU en retard (ou jamais chargés depuis le redémarrage) :
@@ -107,6 +128,7 @@ def get_data_status(
         client.load_standings()
         pending = client.standings_pending()
     return DataStatus(
+        live=live,
         live_races=statuses.count("en_cours"),
         provisional_races=statuses.count("provisoire"),
         standings_pending=pending,
