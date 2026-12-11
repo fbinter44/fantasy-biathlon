@@ -173,9 +173,14 @@ def classement_evolution(
         evolution = []
         for venue_i, standings_by_gender in client.cumulated_standings.items():
             venue = client.competitions.venues[venue_i - 1]
-            has_results = any(ep.results is not None and not ep.results.empty for ep in venue.epreuves)
-            if not has_results:
-                continue  # venue future ou pas encore résultée — pas de point à afficher
+            # Un point par week-end complet : toutes ses courses ont leurs
+            # résultats (provisoires ou officiels). Un week-end en cours
+            # n'apparaît qu'une fois sa dernière course arrivée.
+            venue_done = bool(venue.epreuves) and all(
+                ep.status() in ("provisoire", "terminee") for ep in venue.epreuves
+            )
+            if not venue_done:
+                continue  # venue future ou en cours — pas de point à afficher
 
             location = venue.epreuves[0].location if venue.epreuves else ""
             name = VENUES_NAMES.get(location, location)

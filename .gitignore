@@ -39,4 +39,5 @@ users_info/results_state.json
 
 # --- Fichiers perso ---
 followup_users.xlsx
+Supabase followup.xlsx
 ~$*.xlsx

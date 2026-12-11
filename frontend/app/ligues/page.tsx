@@ -5,6 +5,16 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { leagues, LeagueResponse } from "@/lib/api";
 
+/** Une nouvelle tentative après 1 s en cas d'échec (pic de charge passager). */
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch {
+    await new Promise((r) => setTimeout(r, 1000));
+    return fn();
+  }
+}
+
 export default function LiguesPage() {
   const { user, loading: authLoading, currentLeague, selectLeague } = useAuth();
   const router = useRouter();
@@ -21,17 +31,26 @@ export default function LiguesPage() {
   const fetchLeagues = useCallback(async () => {
     if (!user) return;
     setLoading(true);
+    setError("");
     try {
-      const items = await leagues.mine(user.token);
-      const details = await Promise.all(
-        items.map((l) => leagues.get(l.league_id, user.token))
+      const items = await withRetry(() => leagues.mine(user.token));
+      // Un club en échec ne bloque plus l'affichage des autres
+      const results = await Promise.allSettled(
+        items.map((l) => withRetry(() => leagues.get(l.league_id, user.token)))
       );
+      const details = results
+        .filter((r): r is PromiseFulfilledResult<LeagueResponse> => r.status === "fulfilled")
+        .map((r) => r.value);
       setMyLeagues(details);
-      if (currentLeague && !details.some((l) => l.league_id === currentLeague.league_id)) {
+      if (details.length < items.length) {
+        setError("Certains ski clubs n'ont pas pu être chargés, recharge la page.");
+      } else if (currentLeague && !items.some((l) => l.league_id === currentLeague.league_id)) {
+        // Désélection seulement si le club n'est vraiment plus dans la liste
+        // (pas juste parce que son détail a échoué à charger)
         selectLeague(null);
       }
     } catch {
-      setError("Impossible de charger les ski clubs.");
+      setError("Impossible de charger les ski clubs, recharge la page.");
     } finally {
       setLoading(false);
     }

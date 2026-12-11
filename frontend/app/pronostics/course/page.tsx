@@ -106,7 +106,7 @@ function RaceRow({
         <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${genderColor}`}>
           {GENDER_LABEL[race.gender] ?? race.gender}
         </span>
-        {locked && <span className="ml-auto text-xs text-gray-400">🔒 Terminée</span>}
+        {locked && <span className="ml-auto text-xs text-gray-400">🔒 Verrouillé</span>}
       </div>
 
       {/* Sélecteur (sauvegarde automatique) */}

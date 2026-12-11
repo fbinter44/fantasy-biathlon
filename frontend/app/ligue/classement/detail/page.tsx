@@ -204,7 +204,7 @@ function RaceTable({
                 <p className="text-xs text-gray-400">
                   {r.discipline_display} {GENDER_LABEL[r.gender] ?? r.gender} · {new Date(r.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}
                 </p>
-                {r.status === "provisoire" && <RaceStatusBadge status="provisoire" className="inline-block mt-1" />}
+                {r.status === "provisoire" && <RaceStatusBadge status="provisoire" className="mt-1" />}
               </td>
               <td className="px-4 py-2.5 text-green-700 font-medium">{r.winner_name} ✅</td>
               <td className="px-4 py-2.5 text-right">{pts(r.points)}</td>

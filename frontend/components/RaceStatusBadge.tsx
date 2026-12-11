@@ -29,7 +29,7 @@ export default function RaceStatusBadge({ status, className = "" }: { status: Ra
   return (
     <span
       title={badge.hint}
-      className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${badge.className} ${className}`}
+      className={`shrink-0 inline-flex items-center justify-center whitespace-nowrap leading-none text-xs font-medium px-2 py-1 rounded-full ${badge.className} ${className}`}
     >
       {badge.label}
     </span>

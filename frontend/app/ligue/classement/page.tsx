@@ -547,7 +547,7 @@ export default function ClassementSkiClubPage() {
             </div>
           ) : chartData.length === 0 ? (
             <p className="text-gray-500 text-sm">
-              📅 Reviens après les premières courses pour voir les résultats et l&apos;évolution des scores.
+              📅 Reviens après le premier week-end de courses pour voir l&apos;évolution des scores (un point par week-end terminé).
             </p>
           ) : (
             <>

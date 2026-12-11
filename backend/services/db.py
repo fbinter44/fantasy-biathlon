@@ -5,9 +5,11 @@ Utilise psycopg2 avec un pool de connexions. La pool est initialisée
 une seule fois (singleton) à partir de settings.database_url.
 """
 
+import threading
 import time
 
 import psycopg2
+from fastapi import HTTPException
 from psycopg2.pool import ThreadedConnectionPool
 from psycopg2.extras import RealDictCursor
 from contextlib import contextmanager
@@ -22,15 +24,29 @@ _pool: ThreadedConnectionPool | None = None
 _MAX_IDLE_SECONDS = 60
 _last_used: dict[int, float] = {}  # id(conn) → dernier retour dans la pool
 
+# ThreadedConnectionPool lève PoolError ("connection pool exhausted") dès que
+# toutes ses connexions sont prises, sans attendre — en pic de trafic (jour de
+# course), une requête en trop échouait donc immédiatement. Ce sémaphore fait
+# patienter la requête jusqu'à ce qu'une connexion se libère (les requêtes DB
+# durent quelques ms), et ne renvoie une erreur qu'au-delà de _WAIT_SECONDS.
+_POOL_SIZE = 10
+_WAIT_SECONDS = 15
+_slots = threading.BoundedSemaphore(_POOL_SIZE)
+_pool_lock = threading.Lock()
+
 
 def _get_pool(settings: Settings) -> ThreadedConnectionPool:
     global _pool
-    if _pool is None:
+    if _pool is not None:
+        return _pool
+    with _pool_lock:  # deux 1ères requêtes simultanées → une seule pool créée
+        if _pool is not None:
+            return _pool
         dsn = settings.database_url
         if "sslmode" not in dsn:
             dsn += "?sslmode=require"
         _pool = ThreadedConnectionPool(
-            1, 10, dsn,
+            1, _POOL_SIZE, dsn,
             connect_timeout=10,
             # Keepalives TCP : maintiennent la connexion ouverte et détectent vite une coupure.
             keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
@@ -51,23 +67,31 @@ def _checkout(pool: ThreadedConnectionPool):
 @contextmanager
 def _conn(settings: Settings):
     pool = _get_pool(settings)
-    conn = _checkout(pool)
-    broken = False
+    if not _slots.acquire(timeout=_WAIT_SECONDS):
+        raise HTTPException(
+            status_code=503,
+            detail="Le serveur est très sollicité, réessaie dans quelques instants.",
+        )
     try:
-        yield conn
-        conn.commit()
-    except Exception:
+        conn = _checkout(pool)
+        broken = False
         try:
-            conn.rollback()
-        except psycopg2.Error:
-            broken = True
-        raise
+            yield conn
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except psycopg2.Error:
+                broken = True
+            raise
+        finally:
+            # Une connexion cassée est fermée au lieu d'être remise dans la pool.
+            broken = broken or bool(conn.closed)
+            if not broken:
+                _last_used[id(conn)] = time.monotonic()
+            pool.putconn(conn, close=broken)
     finally:
-        # Une connexion cassée est fermée au lieu d'être remise dans la pool.
-        broken = broken or bool(conn.closed)
-        if not broken:
-            _last_used[id(conn)] = time.monotonic()
-        pool.putconn(conn, close=broken)
+        _slots.release()
 
 
 # ─── Users ────────────────────────────────────────────────────────────────────

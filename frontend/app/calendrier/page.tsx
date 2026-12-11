@@ -259,7 +259,7 @@ function VenueCard({
           <div className="flex items-center gap-2">
             <span className="font-semibold text-gray-900">📍 {venue.location}</span>
             {ongoing && (
-              <span className="text-xs font-medium bg-blue-600 text-white px-2 py-0.5 rounded-full animate-pulse">
+              <span className="shrink-0 inline-flex items-center whitespace-nowrap leading-none text-xs font-medium bg-blue-600 text-white px-2 py-1 rounded-full animate-pulse">
                 En cours
               </span>
             )}
