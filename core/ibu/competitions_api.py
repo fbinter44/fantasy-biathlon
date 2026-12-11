@@ -55,6 +55,14 @@ class Epreuve:
             and self.result_status != "OFFICIAL"
         )
 
+    @property
+    def is_running(self) -> bool:
+        """Course réellement en cours. IsLive seul ne suffit pas : observé le
+        2026-12-10, l'IBU le met à true dès la mise en place (GETTING_READY,
+        avant le départ) et le LAISSE à true après l'arrivée (FINISHED /
+        UNOFFICIAL) — seul ScheduleStatus dit si la course est finie."""
+        return self.is_live and self.schedule_status != "FINISHED"
+
     def has_results(self) -> bool:
         return self.results is not None and not self.results.empty
 
@@ -72,7 +80,7 @@ class Epreuve:
         now = now or datetime.now(timezone.utc)
         if now < self.start_time:
             return "a_venir"
-        if self.is_live and self.schedule_status != "FINISHED":
+        if self.is_running:
             return "en_cours"
         if not self.has_results():
             return "en_cours"
@@ -85,15 +93,19 @@ class Epreuve:
         return "provisoire"
 
     def should_refresh(self):
+        cache_empty = True
         if os.path.exists(self.cache_path):
             with open(self.cache_path, "rb") as f:
                 data = pickle.load(f)
                 self.cache_timestamp = data.get("timestamp")
                 self.cached_result_status = data.get("result_status")
+                cached = data.get("results")
+                cache_empty = cached is None or cached.empty
 
         return should_refresh_race_results(
-            self.start_time, self.is_live, self.result_status,
+            self.start_time, self.is_running, self.result_status,
             self.cache_timestamp, self.cached_result_status,
+            cache_empty=cache_empty,
         )
 
     def _load_cache_or_empty(self):
@@ -118,7 +130,7 @@ class Epreuve:
         # Course pas encore partie (ou en direct) et rien en cache → pas d'appel
         if not force_refresh and not os.path.exists(self.cache_path):
             now = datetime.now(timezone.utc)
-            if now < self.start_time or self.is_live:
+            if now < self.start_time or self.is_running:
                 self.results = pd.DataFrame(columns=RESULT_COLUMNS)
                 return
         # 2) Otherwise request to the API and save to cache

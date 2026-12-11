@@ -19,6 +19,7 @@ CACHE_ATHLETES_DIR = "cache/cache_athletes"
 # généraux), et durée max de ce suivi : résultats/statuts d'une course après
 # son départ, classements IBU après la dernière course.
 LIVE_REFRESH_MINUTES = 15
+EMPTY_RESULTS_RETRY_MINUTES = 5  # course finie mais résultats pas encore publiés
 RESULTS_WINDOW_HOURS = 8
 STANDINGS_WINDOW_HOURS = 6
 
@@ -144,29 +145,35 @@ def should_refresh_calendar(
 
 def should_refresh_race_results(
     start_time,
-    is_live: bool,
+    is_running: bool,
     result_status,
     cache_timestamp,
     cached_status,
     interval_minutes: float = LIVE_REFRESH_MINUTES,
     window_hours: float = RESULTS_WINDOW_HOURS,
+    cache_empty: bool = False,
+    empty_interval_minutes: float = EMPTY_RESULTS_RETRY_MINUTES,
 ) -> bool:
     """
     Fraîcheur des résultats d'une course, pilotée par les statuts IBU du
     calendrier plutôt que par un délai fixe :
 
-    - course pas partie, ou encore en direct (IsLive) → pas d'appel : pas
+    - course pas partie, ou encore en cours (IsLive ET ScheduleStatus !=
+      FINISHED — IsLive reste à true après l'arrivée) → pas d'appel : pas
       encore de classement à récupérer ;
     - pas de cache (ou cache antérieur au départ) → appel immédiat ;
     - cache récupéré alors que la course était déjà OFFICIAL → figé ;
     - la course vient de passer OFFICIAL mais le cache date d'avant → appel
       immédiat (résultat définitif) ;
     - sinon (résultats provisoires) → nouvel appel toutes les
-      `interval_minutes`, pendant `window_hours` après le départ au maximum.
+      `interval_minutes`, pendant `window_hours` après le départ au maximum ;
+      toutes les `empty_interval_minutes` tant qu'aucun résultat n'est encore
+      publié (`cache_empty`) — l'endpoint Results renvoie encore la liste de
+      départ un moment après l'arrivée.
     """
     now = datetime.now(timezone.utc)
 
-    if start_time is None or now < start_time or is_live:
+    if start_time is None or now < start_time or is_running:
         return False
 
     if cache_timestamp is None or cache_timestamp < start_time:
@@ -181,4 +188,5 @@ def should_refresh_race_results(
     if now >= start_time + timedelta(hours=window_hours):
         return False
 
-    return now >= cache_timestamp + timedelta(minutes=interval_minutes)
+    interval = empty_interval_minutes if cache_empty else interval_minutes
+    return now >= cache_timestamp + timedelta(minutes=interval)

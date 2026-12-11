@@ -117,8 +117,14 @@ class TestShouldRefreshRaceResults:
         assert should_refresh_race_results(hence(hours=1), False, None, None, None) is False
 
     def test_live_race_not_fetched(self):
-        """En direct → pas encore de classement à récupérer."""
+        """En cours → pas encore de classement à récupérer."""
         assert should_refresh_race_results(ago(minutes=30), True, None, None, None) is False
+
+    def test_finished_without_results_retried_every_5min(self):
+        """Course finie mais l'IBU sert encore la liste de départ → on
+        retente plus souvent tant qu'aucun résultat n'est publié."""
+        assert should_refresh_race_results(ago(hours=1), False, "UNOFFICIAL", ago(minutes=6), None, cache_empty=True) is True
+        assert should_refresh_race_results(ago(hours=1), False, "UNOFFICIAL", ago(minutes=6), None, cache_empty=False) is False
 
     def test_finished_race_no_cache_fetched_immediately(self):
         """Plus de délai de 5h : dès la fin du direct, on récupère."""
