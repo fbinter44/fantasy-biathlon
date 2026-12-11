@@ -30,18 +30,103 @@ const NAV_IBU = [
 // Pages accessibles en hors-saison (doit correspondre à BYPASS_PATHS dans AppGuard)
 const OFFSEASON_ACCESSIBLE = new Set(["/ligues", "/compte", "/calendrier"]);
 
+/** Entrée "Changer de ski club" du menu du club sélectionné : les AUTRES
+ * clubs du joueur s'affichent au survol (ordinateur) ou à l'appui (mobile).
+ * On reste sur la page courante, qui se recharge avec le nouveau club.
+ * Rien si le joueur n'a qu'un club. */
+function SwitchClubs({
+  leagues: all, currentId, onSelect, onClose, compact = false,
+}: {
+  leagues: LeagueListItem[];
+  currentId: string;
+  onSelect: (lg: LeagueListItem) => void;
+  onClose: () => void;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const others = all.filter((lg) => lg.league_id !== currentId);
+  if (others.length === 0) return null;
+
+  // Mobile (menu tiroir) : pas de survol → un appui déplie la liste
+  if (compact) {
+    return (
+      <div className="mt-2 pt-2 border-t border-gray-100 flex flex-col gap-0.5">
+        <button
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center justify-between text-left px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg"
+        >
+          🔁 Changer de ski club
+          <svg className={`w-4 h-4 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        {open && (
+          <div className="pl-3 flex flex-col gap-0.5">
+            {others.map((lg) => (
+              <button
+                key={lg.league_id}
+                onClick={() => { onSelect(lg); onClose(); }}
+                className="text-left px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg"
+              >
+                🏔️ {lg.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Ordinateur : une seule entrée, les autres clubs s'ouvrent au survol à droite
+  return (
+    <div
+      className="relative border-t border-gray-100 mt-1 pt-1"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center justify-between px-4 py-2 text-sm transition-colors ${
+          open ? "bg-gray-50 text-gray-900" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        }`}
+      >
+        🔁 Changer de ski club
+        <span className="text-gray-400" aria-hidden>›</span>
+      </button>
+      {open && (
+        // pl-1 : pont invisible entre les deux menus, pour ne pas perdre le survol
+        <div className="absolute left-full top-0 pl-1 z-50">
+          <div className="w-52 bg-white border border-gray-200 rounded-xl shadow-lg py-1">
+            {others.map((lg) => (
+              <button
+                key={lg.league_id}
+                onClick={() => { onSelect(lg); onClose(); }}
+                className="w-full text-left px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+              >
+                🏔️ {lg.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DropdownMenu({
   items,
   onClose,
   isFutureSeason = false,
+  children,
 }: {
   items: { href: string; label: string }[];
   onClose: () => void;
   isFutureSeason?: boolean;
+  children?: React.ReactNode;
 }) {
   const pathname = usePathname();
   return (
-    <div className="absolute top-full left-0 mt-1 w-52 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50">
+    <div className="absolute top-full left-0 mt-1 w-56 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50">
       {items.map(({ href, label }) => {
         const blocked = isFutureSeason && !OFFSEASON_ACCESSIBLE.has(href);
         if (blocked) {
@@ -70,6 +155,7 @@ function DropdownMenu({
           </Link>
         );
       })}
+      {children}
     </div>
   );
 }
@@ -90,8 +176,9 @@ export default function Header() {
   const [mobileSection, setMobileSection] = useState<"personal" | "league" | "clubs" | "ibu" | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Liste des ski clubs pour le sélecteur rapide "Mes Ski Clubs" (visible
-  // seulement quand aucun n'est sélectionné) — DB pure, pas besoin de cache ;
+  // Liste des ski clubs pour le sélecteur rapide "Le Coin Ski Club" (aucun
+  // club sélectionné) et "Changer de ski club" (dans le menu du club
+  // sélectionné) — DB pure, pas besoin de cache ;
   // refetch à chaque changement de page pour rester à jour après une
   // création/adhésion faite depuis /ligues.
   const [myLeagues, setMyLeagues] = useState<LeagueListItem[]>([]);
@@ -274,12 +361,27 @@ export default function Header() {
                 </button>
                 {openMenu === "league" && (
                   leagueAccessible
-                    ? <DropdownMenu items={NAV_LEAGUE} onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason} />
+                    ? (
+                      <DropdownMenu items={NAV_LEAGUE} onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason}>
+                        <SwitchClubs
+                          leagues={myLeagues}
+                          currentId={currentLeague.league_id}
+                          onSelect={(lg) => selectLeague({ league_id: lg.league_id, name: lg.name })}
+                          onClose={() => setOpenMenu(null)}
+                        />
+                      </DropdownMenu>
+                    )
                     : (
-                      <div className="absolute top-full left-0 mt-1 w-64 bg-white border border-gray-200 rounded-xl shadow-lg p-4 z-50">
-                        <p className="text-sm text-gray-500 text-center">
+                      <div className="absolute top-full left-0 mt-1 w-64 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50">
+                        <p className="text-sm text-gray-500 text-center p-3">
                           📝 Remplis tes pronos pour accéder à cette vue
                         </p>
+                        <SwitchClubs
+                          leagues={myLeagues}
+                          currentId={currentLeague.league_id}
+                          onSelect={(lg) => selectLeague({ league_id: lg.league_id, name: lg.name })}
+                          onClose={() => setOpenMenu(null)}
+                        />
                       </div>
                     )
                 )}
@@ -431,6 +533,13 @@ export default function Header() {
                             📝 Remplis tes pronos pour accéder à ces vues
                           </p>
                         )}
+                        <SwitchClubs
+                          compact
+                          leagues={myLeagues}
+                          currentId={currentLeague.league_id}
+                          onSelect={(lg) => selectLeague({ league_id: lg.league_id, name: lg.name })}
+                          onClose={() => setDrawerOpen(false)}
+                        />
                       </div>
                     )}
                   </>

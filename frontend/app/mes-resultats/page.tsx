@@ -47,7 +47,7 @@ const COLUMNS: { key: SortKey; label: string; category: ScoreCategory }[] = [
 ];
 
 export default function MesResultatsPage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, selectLeague } = useAuth();
   const { selected } = useSeason();
   const router = useRouter();
 
@@ -161,10 +161,21 @@ export default function MesResultatsPage() {
           ) : (
             <div className="space-y-2">
               {myLeagueRanks.map((lg) => (
-                <div key={lg.league_id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-gray-50">
-                  <span className="text-sm text-gray-700 truncate min-w-0">{lg.name}</span>
-                  <span className="text-sm font-semibold text-blue-600 shrink-0">{lg.rank}e sur {lg.total}</span>
-                </div>
+                <button
+                  key={lg.league_id}
+                  onClick={() => {
+                    // Entre dans ce ski club puis ouvre son classement
+                    selectLeague({ league_id: lg.league_id, name: lg.name });
+                    router.push("/ligue/classement");
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-gray-50 text-left hover:bg-blue-50 transition-colors group"
+                >
+                  <span className="text-sm text-gray-700 truncate min-w-0 group-hover:text-blue-700">{lg.name}</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="text-sm font-semibold text-blue-600">{lg.rank}e sur {lg.total}</span>
+                    <span className="text-gray-300 group-hover:text-blue-500" aria-hidden>›</span>
+                  </span>
+                </button>
               ))}
             </div>
           )}
