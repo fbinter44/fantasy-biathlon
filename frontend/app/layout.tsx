@@ -5,7 +5,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { SeasonProvider } from "@/context/SeasonContext";
 import Header from "@/components/Header";
 import AppGuard from "@/components/AppGuard";
-import LiveRaceSheet from "@/components/LiveRaceSheet";
+import RaceNotifications from "@/components/RaceNotifications";
 import Link from "next/link";
 
 const inter = Inter({
@@ -40,7 +40,6 @@ export default function RootLayout({
                 {children}
               </AppGuard>
             </div>
-            <LiveRaceSheet />
             <footer className="mt-auto border-t border-gray-100 bg-white">
               <div className="max-w-7xl mx-auto px-4 h-10 flex items-center justify-center gap-4 text-xs text-gray-400">
                 <span>© 2026 Clean Shot</span>
@@ -50,6 +49,9 @@ export default function RootLayout({
                 </Link>
               </div>
             </footer>
+            {/* Après le footer : l'espace réservé par le bandeau "En direct"
+                se place tout en bas, il ne cache donc ni la page ni le footer */}
+            <RaceNotifications />
           </SeasonProvider>
         </AuthProvider>
       </body>

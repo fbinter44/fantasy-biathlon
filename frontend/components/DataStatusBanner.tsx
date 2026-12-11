@@ -22,7 +22,7 @@ export default function DataStatusBanner({ token, season }: { token?: string; se
 
   if (!status) return null;
 
-  // Les courses en direct sont signalées par la bottom sheet (LiveRaceSheet)
+  // Les courses en direct sont signalées par le bandeau "En direct" (RaceNotifications)
   const messages: string[] = [];
   if (status.provisional_races > 0) {
     messages.push(

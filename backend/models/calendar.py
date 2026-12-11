@@ -33,9 +33,22 @@ class LiveRace(BaseModel):
     my_pick_name: str | None = None  # prono course du joueur connecté (None = pas de prono)
 
 
+class RecentResult(BaseModel):
+    """Course homologuée (OFFICIAL) récemment, pour la bottom sheet
+    "Nouveaux résultats disponibles"."""
+    race_id: str
+    discipline_display: str
+    gender: str
+    location: str
+    winner_name: str | None = None
+    my_pick_name: str | None = None  # None = pas de prono
+    my_points: int | None = None     # 10 / 0, None si pas de prono
+
+
 class DataStatus(BaseModel):
     """État de fraîcheur des données IBU, pour les bandeaux d'avertissement."""
     live: list[LiveRace] = []
+    recent_results: list[RecentResult] = []
     live_races: int          # courses en direct
     provisional_races: int   # courses avec résultats provisoires
     standings_pending: bool  # classements IBU (points saison) pas encore à jour de la dernière course

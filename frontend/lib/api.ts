@@ -407,8 +407,19 @@ export interface LiveRace {
   my_pick_name: string | null;  // null = pas de prono
 }
 
+export interface RecentResult {
+  race_id: string;
+  discipline_display: string;
+  gender: string;               // "Men" | "Women"
+  location: string;
+  winner_name: string | null;
+  my_pick_name: string | null;  // null = pas de prono
+  my_points: number | null;     // 10 / 0, null si pas de prono
+}
+
 export interface DataStatus {
   live: LiveRace[];
+  recent_results: RecentResult[]; // courses homologuées (OFFICIAL) depuis moins de 24h
   live_races: number;
   provisional_races: number;
   standings_pending: boolean; // classements IBU (points saison) pas encore à jour de la dernière course

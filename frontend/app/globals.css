@@ -35,7 +35,7 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
-/* Bottom sheet "En direct" (components/LiveRaceSheet.tsx) */
+/* Bottom sheet "Nouveaux résultats" (components/RaceNotifications.tsx) */
 @keyframes slideUp {
   from { transform: translateY(100%); opacity: 0; }
   to   { transform: translateY(0);    opacity: 1; }
