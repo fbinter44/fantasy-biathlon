@@ -192,15 +192,16 @@ function RaceRow({
 
         {/* Bouton résultats */}
         <div className="ml-auto shrink-0 flex items-center gap-2">
-          {(race.status === "en_cours" || race.status === "provisoire") && (
-            <RaceStatusBadge status={race.status} />
-          )}
+          {race.status === "en_cours" && <RaceStatusBadge status="en_cours" />}
           {race.status === "en_cours" ? null : race.is_past ? (
             <button
               onClick={toggle}
               className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors"
             >
               {loading ? "Chargement…" : open ? "Masquer" : "Résultats"}
+              {race.status === "provisoire" && (
+                <span title="Résultats provisoires" aria-label="Résultats provisoires" className="cursor-help">⏳</span>
+              )}
               {!loading && (
                 <svg
                   className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-180" : ""}`}

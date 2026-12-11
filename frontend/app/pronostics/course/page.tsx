@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import {
-  calendar, racePronostics, athletes,
+  calendar, racePronostics, athletes, ApiError,
   VenueInfo, AthleteResponse,
 } from "@/lib/api";
 import { useSeason } from "@/context/SeasonContext";
@@ -63,14 +63,27 @@ function RaceRow({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  // Course partie depuis le chargement de la page (sans rafraîchir) :
+  // verrouillage local immédiat + pop-up d'explication
+  const [startedSinceLoad, setStartedSinceLoad] = useState(false);
+  const [showStartedPopup, setShowStartedPopup] = useState(false);
+  const isLocked = locked || startedSinceLoad;
 
   // Sync si le prono chargé change après le montage
   useEffect(() => { setSelected(currentIbuId); }, [currentIbuId]);
 
+  function raceHasStarted() {
+    setSelected(currentIbuId); // on revient au prono réellement enregistré
+    setStartedSinceLoad(true);
+    setShowStartedPopup(true);
+  }
+
   // Sauvegarde automatique dès la sélection — pas de bouton à penser à cliquer.
   async function handleSelect(ibuId: string) {
+    if (ibuId === currentIbuId) { setSelected(ibuId); return; } // pas de changement réel
+    // Départ passé depuis l'ouverture de la page : inutile d'appeler le serveur
+    if (new Date(race.start_time) <= new Date()) { raceHasStarted(); return; }
     setSelected(ibuId);
-    if (ibuId === currentIbuId) return; // pas de changement réel, rien à enregistrer
     setError("");
     setSaved(false);
     setSaving(true);
@@ -84,6 +97,11 @@ function RaceRow({
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.status === 400) {
+        // Refus serveur : la course a débuté (horloge du téléphone en retard…)
+        raceHasStarted();
+        return;
+      }
       setError(e instanceof Error ? e.message : "Erreur");
       setSelected(currentIbuId); // échec de l'enregistrement : on revient à l'état réellement sauvegardé
     } finally {
@@ -96,7 +114,22 @@ function RaceRow({
   const genderKey = race.gender === "Men" ? "M" : "W";
 
   return (
-    <div className={`border-b border-gray-50 last:border-0 py-3 px-1 ${locked ? "opacity-60" : ""}`}>
+    <div className={`border-b border-gray-50 last:border-0 py-3 px-1 ${isLocked ? "opacity-60" : ""}`}>
+      {showStartedPopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => setShowStartedPopup(false)}>
+          <div role="alertdialog" className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6 text-center" onClick={(e) => e.stopPropagation()}>
+            <div className="text-4xl mb-3">⏱️</div>
+            <p className="font-semibold text-gray-900">La course a débuté</p>
+            <p className="text-sm text-gray-500 mt-1">Tu ne peux plus modifier ton pronostic.</p>
+            <button
+              onClick={() => setShowStartedPopup(false)}
+              className="mt-5 w-full px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
       {/* Ligne info + badges */}
       <div className="flex items-center gap-2 mb-2">
         <span className="text-xs text-gray-400 w-28 shrink-0">{formatDate(race.start_time)}</span>
@@ -106,12 +139,12 @@ function RaceRow({
         <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${genderColor}`}>
           {GENDER_LABEL[race.gender] ?? race.gender}
         </span>
-        {locked && <span className="ml-auto text-xs text-gray-400">🔒 Verrouillé</span>}
+        {isLocked && <span className="ml-auto text-xs text-gray-400">🔒 Verrouillé</span>}
       </div>
 
       {/* Sélecteur (sauvegarde automatique) */}
       <div className="flex items-center gap-2">
-        {locked ? (
+        {isLocked ? (
           <div className="flex-1 px-3 py-1.5 bg-gray-100 rounded-lg text-sm text-gray-400 cursor-not-allowed select-none">
             {selected
               ? athleteList.find((a) => a.ibu_id === selected)?.label ?? selected
@@ -132,8 +165,9 @@ function RaceRow({
         {/* Feedback */}
         {saving && <span className="text-xs text-gray-400 shrink-0">Enregistrement…</span>}
         {saved && !saving && <span className="text-xs text-green-600 shrink-0">✓ Enregistré</span>}
-        {error && <span className="text-xs text-red-500 shrink-0">{error}</span>}
       </div>
+      {/* Sous le sélecteur (et pas à côté) : ne l'écrase pas sur mobile */}
+      {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
     </div>
   );
 }

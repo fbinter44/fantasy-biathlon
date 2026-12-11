@@ -159,7 +159,7 @@ def set_race_pronostic(
     if ep.start_time <= datetime.now(timezone.utc):
         raise HTTPException(
             status_code=400,
-            detail="Cette course est déjà passée, le pronostic ne peut plus être modifié.",
+            detail="La course a débuté, tu ne peux plus modifier ton pronostic.",
         )
 
     upsert_race_pronostic(user_id, race_id, body.ibu_id, settings, s)
@@ -177,5 +177,5 @@ def delete_my_race_pronostic(
     s = season or settings.ibu_season_code
     ep = _find_race(race_id, settings, s)
     if ep.start_time <= datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="Course déjà passée.")
+        raise HTTPException(status_code=400, detail="La course a débuté, tu ne peux plus modifier ton pronostic.")
     delete_race_pronostic(user_id, race_id, settings, s)
