@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
@@ -115,7 +116,9 @@ function RaceRow({
 
   return (
     <div className={`border-b border-gray-50 last:border-0 py-3 px-1 ${isLocked ? "opacity-60" : ""}`}>
-      {showStartedPopup && (
+      {/* Portail vers <body> : rendue dans la ligne, la pop-up hériterait de
+          son opacity-60 (course verrouillée) et passerait sous les lignes suivantes */}
+      {showStartedPopup && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => setShowStartedPopup(false)}>
           <div role="alertdialog" className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6 text-center" onClick={(e) => e.stopPropagation()}>
             <div className="text-4xl mb-3">⏱️</div>
@@ -128,7 +131,8 @@ function RaceRow({
               OK
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
       {/* Ligne info + badges */}
       <div className="flex items-center gap-2 mb-2">

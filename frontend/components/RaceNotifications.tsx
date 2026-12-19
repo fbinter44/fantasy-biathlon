@@ -77,24 +77,33 @@ export default function RaceNotifications() {
 function LiveBar({ races, canSeeClub }: { races: LiveRace[]; canSeeClub: boolean }) {
   return (
     <>
-      {/* Réserve la hauteur du bandeau en fin de page : il ne cache pas le contenu */}
-      <div className="h-20" aria-hidden />
+      {/* Réserve la hauteur du bandeau en fin de page, en blanc : placé juste
+          après le footer, il le prolonge jusqu'au bandeau (pas de bande grise) */}
+      <div className="bg-white pb-[env(safe-area-inset-bottom)]" aria-hidden>
+        <div style={{ height: `${races.length * 2.75 + 1.5}rem` }} />
+      </div>
       <div className="fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur border-t border-gray-200 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center gap-3">
-          <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className="absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75 animate-ping" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-green-500" />
-          </span>
-          <div className="min-w-0 flex-1 text-sm leading-snug">
+          <div className="min-w-0 flex-1 text-sm leading-snug space-y-1.5">
             {races.map((r) => (
-              <p key={r.race_id} className="truncate">
-                <span className="font-semibold text-gray-900">En direct · {raceLabel(r)}</span>
-                <span className="text-gray-500"> · {r.location}</span>
-                <span className="text-gray-500"> — ton prono : </span>
-                {r.my_pick_name
-                  ? <strong className="text-gray-700">{r.my_pick_name}</strong>
-                  : <span className="text-gray-400">aucun</span>}
-              </p>
+              <div key={r.race_id} className="flex items-start gap-2.5">
+                <span className="relative flex h-2.5 w-2.5 shrink-0 mt-1.5">
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75 animate-ping" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-green-500" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate">
+                    <span className="font-semibold text-gray-900">En direct · {raceLabel(r)}</span>
+                    <span className="text-gray-500"> · {r.location}</span>
+                  </p>
+                  <p className="truncate text-gray-500">
+                    Ton prono :{" "}
+                    {r.my_pick_name
+                      ? <strong className="text-gray-700">{r.my_pick_name}</strong>
+                      : <span className="text-gray-400">aucun</span>}
+                  </p>
+                </div>
+              </div>
             ))}
           </div>
           {canSeeClub && (

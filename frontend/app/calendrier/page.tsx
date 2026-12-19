@@ -52,11 +52,6 @@ function formatDateRange(start: string, end: string): string {
   return `${s.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} – ${e.toLocaleDateString("fr-FR", opts)}`;
 }
 
-function isOngoing(start: string, end: string): boolean {
-  const now = new Date();
-  return now >= new Date(start) && now <= new Date(end + "T23:59:59");
-}
-
 // ── Composant résultats ───────────────────────────────────
 
 function ResultsTable({
@@ -244,9 +239,12 @@ function VenueCard({
   season: string;
   racePronos: Record<string, string>;
 }) {
-  const ongoing = isOngoing(venue.start_date, venue.end_date);
-  const allPast = venue.races.every((r) => r.is_past);
-  const allFuture = venue.races.every((r) => !r.is_past);
+  // États exclusifs, déduits du statut des courses (et non des dates) :
+  // terminé dès que toutes les courses sont arrivées (résultats publiés),
+  // planifié tant qu'aucune n'est partie, en cours entre les deux.
+  const allPast = venue.races.every((r) => r.status === "provisoire" || r.status === "terminee");
+  const allFuture = venue.races.every((r) => r.status === "a_venir");
+  const ongoing = !allPast && !allFuture;
 
   return (
     <div className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${

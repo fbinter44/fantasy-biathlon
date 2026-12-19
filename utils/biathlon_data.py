@@ -120,6 +120,9 @@ VENUES_NAMES = {
     "Swedish National Biathlon Arena": "Oestersund",
     "Biathlon Stadium Hochfilzen": "Hochfilzen",
     "Le Grand-Bornand Biathlon Arena": "Le Grand-Bornand",
+    "Biathlon stadium « Sylvie Becaert »": "Le Grand-Bornand",  # nom IBU 2026/27
+    "Sports Centre Triglav Pokljuka": "Pokljuka",
+    "Suedtirol Olympic Arena Alto Adige": "Antholz-Anterselva",
     "ARENA am Rennsteig": "Oberhof",
     "Chiemgau Arena": "Ruhpolding",
     "Vysocina Arena": "Nove Mesto",
