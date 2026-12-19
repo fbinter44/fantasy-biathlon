@@ -7,6 +7,9 @@ Lancer en dev :
 Swagger UI : http://localhost:8000/docs
 """
 
+import logging
+import time
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -45,6 +48,34 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ---------------------------------------------------------
+# Mesure des temps de réponse
+#  - une ligne de log par requête (visible dans les logs Railway) ;
+#  - en-tête Server-Timing : le navigateur (onglet Network → Timing)
+#    distingue ainsi le temps passé sur le serveur du temps réseau.
+# ---------------------------------------------------------
+_timing_logger = logging.getLogger("uvicorn.error")  # logger déjà branché sur la sortie par uvicorn
+SLOW_REQUEST_MS = 1000
+
+
+@app.middleware("http")
+async def timing_middleware(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = (time.perf_counter() - start) * 1000
+
+    response.headers["Server-Timing"] = f"app;dur={duration_ms:.0f}"
+    response.headers["Timing-Allow-Origin"] = "*"
+
+    if request.method != "OPTIONS":
+        size_kb = int(response.headers.get("content-length", 0)) / 1024
+        flag = " 🐢 LENT" if duration_ms >= SLOW_REQUEST_MS else ""
+        _timing_logger.info(
+            "⏱ %s %s → %s en %.0f ms (%.0f Ko)%s",
+            request.method, request.url.path, response.status_code, duration_ms, size_kb, flag,
+        )
+    return response
 
 # ---------------------------------------------------------
 # Routers
