@@ -60,6 +60,52 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return res.json();
 }
 
+// --- Cache mémoire des lectures (GET) ---
+//
+// Sans cache, chaque changement de page rechargeait tout (dont la liste des
+// biathlètes, ~300 Ko). Ici une réponse est réutilisée pendant `ttlMs`, et deux
+// appels identiques simultanés (ex. bandeau + notifications) n'en font qu'un.
+// Le cache vit dans l'onglet : un rechargement de la page (F5) le vide.
+// Les écritures (pronos, ski clubs…) invalident les lectures qu'elles touchent.
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+
+const responseCache = new Map<string, { path: string; expires: number; promise: Promise<unknown> }>();
+
+function cachedRequest<T>(path: string, ttlMs: number, options?: RequestInit): Promise<T> {
+  // Clé par utilisateur (token) : jamais les données d'un autre compte
+  const auth = (options?.headers as Record<string, string> | undefined)?.Authorization ?? "";
+  const key = `${auth}|${path}`;
+  const now = Date.now();
+  const hit = responseCache.get(key);
+  if (hit && hit.expires > now) return hit.promise as Promise<T>;
+
+  const promise = request<T>(path, options);
+  responseCache.set(key, { path, expires: now + ttlMs, promise });
+  // Une erreur n'est pas gardée en cache : le prochain appel réessaie
+  promise.catch(() => {
+    if (responseCache.get(key)?.promise === promise) responseCache.delete(key);
+  });
+  return promise;
+}
+
+/** Oublie les réponses dont le chemin commence par l'un des préfixes (tout, sans argument). */
+export function invalidateApiCache(...prefixes: string[]) {
+  for (const [key, entry] of responseCache) {
+    if (prefixes.length === 0 || prefixes.some((p) => entry.path.startsWith(p))) {
+      responseCache.delete(key);
+    }
+  }
+}
+
+/** Appelle `fn` puis, si elle réussit, invalide les lectures concernées. */
+async function thenInvalidate<T>(fn: Promise<T>, ...prefixes: string[]): Promise<T> {
+  const result = await fn;
+  invalidateApiCache(...prefixes);
+  return result;
+}
+
 function authHeaders(token: string) {
   return {
     "Content-Type": "application/json",
@@ -148,12 +194,13 @@ export const auth = {
   me: (token: string) =>
     request<UserPublic>("/auth/me", { headers: authHeaders(token) }),
 
+  // Le pseudo apparaît partout (classements, membres, pronos du club…)
   updateUsername: (new_username: string, token: string) =>
-    request<UserPublic>("/auth/me/username", {
+    thenInvalidate(request<UserPublic>("/auth/me/username", {
       method: "PATCH",
       headers: authHeaders(token),
       body: JSON.stringify({ new_username }),
-    }),
+    })),
 
   updatePassword: (old_password: string, new_password: string, token: string) =>
     request<{ detail: string }>("/auth/me/password", {
@@ -203,7 +250,8 @@ export const athletes = {
     if (gender) params.set("gender", gender);
     if (season) params.set("season", season);
     const qs = params.toString();
-    return request<AthleteResponse[]>(`/athletes${qs ? `?${qs}` : ""}`);
+    // Liste quasi statique (recalculée côté serveur une fois par jour) et lourde
+    return cachedRequest<AthleteResponse[]>(`/athletes${qs ? `?${qs}` : ""}`, 30 * MINUTE);
   },
 };
 
@@ -236,11 +284,14 @@ export const pronostics = {
     request<PronosticsResponse[]>(`/pronostics${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
 
   update: (body: { top5_h?: Top5; top5_f?: Top5; globes?: GlobeWinners }, token: string, season?: string) =>
-    request<PronosticsResponse>(`/pronostics/me${season ? `?season=${season}` : ""}`, {
-      method: "PUT",
-      headers: authHeaders(token),
-      body: JSON.stringify(body),
-    }),
+    thenInvalidate(
+      request<PronosticsResponse>(`/pronostics/me${season ? `?season=${season}` : ""}`, {
+        method: "PUT",
+        headers: authHeaders(token),
+        body: JSON.stringify(body),
+      }),
+      "/classement", "/score",
+    ),
 };
 
 // --- Leagues ---
@@ -265,42 +316,59 @@ export interface LeagueResponse {
   members: LeagueMember[];
 }
 
+// Lectures dont le contenu dépend de la composition des ski clubs
+const LEAGUE_DEPENDENT_PATHS = ["/leagues", "/classement", "/score"];
+
 export const leagues = {
+  // Le menu (Header) relisait /leagues à chaque changement de page : servi
+  // depuis le cache, et invalidé dès qu'on crée / rejoint / quitte un club.
   mine: (token: string) =>
-    request<LeagueListItem[]>("/leagues", { headers: authHeaders(token) }),
+    cachedRequest<LeagueListItem[]>("/leagues", 5 * MINUTE, { headers: authHeaders(token) }),
 
   get: (league_id: string, token: string) =>
-    request<LeagueResponse>(`/leagues/${league_id}`, { headers: authHeaders(token) }),
+    cachedRequest<LeagueResponse>(`/leagues/${league_id}`, 5 * MINUTE, { headers: authHeaders(token) }),
 
   /** Toutes mes ligues avec leurs membres, en un seul appel. */
   mineDetails: (token: string) =>
-    request<LeagueResponse[]>("/leagues/details", { headers: authHeaders(token) }),
+    cachedRequest<LeagueResponse[]>("/leagues/details", 5 * MINUTE, { headers: authHeaders(token) }),
 
   create: (name: string, token: string) =>
-    request<LeagueResponse>("/leagues", {
-      method: "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify({ name }),
-    }),
+    thenInvalidate(
+      request<LeagueResponse>("/leagues", {
+        method: "POST",
+        headers: authHeaders(token),
+        body: JSON.stringify({ name }),
+      }),
+      ...LEAGUE_DEPENDENT_PATHS,
+    ),
 
   join: (invite_code: string, token: string) =>
-    request<LeagueResponse>("/leagues/join", {
-      method: "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify({ invite_code }),
-    }),
+    thenInvalidate(
+      request<LeagueResponse>("/leagues/join", {
+        method: "POST",
+        headers: authHeaders(token),
+        body: JSON.stringify({ invite_code }),
+      }),
+      ...LEAGUE_DEPENDENT_PATHS,
+    ),
 
   delete: (league_id: string, token: string) =>
-    request<void>(`/leagues/${league_id}`, {
-      method: "DELETE",
-      headers: authHeaders(token),
-    }),
+    thenInvalidate(
+      request<void>(`/leagues/${league_id}`, {
+        method: "DELETE",
+        headers: authHeaders(token),
+      }),
+      ...LEAGUE_DEPENDENT_PATHS,
+    ),
 
   leave: (league_id: string, token: string) =>
-    request<void>(`/leagues/${league_id}/leave`, {
-      method: "DELETE",
-      headers: authHeaders(token),
-    }),
+    thenInvalidate(
+      request<void>(`/leagues/${league_id}/leave`, {
+        method: "DELETE",
+        headers: authHeaders(token),
+      }),
+      ...LEAGUE_DEPENDENT_PATHS,
+    ),
 };
 
 // --- Score breakdown ---
@@ -359,7 +427,7 @@ export interface ScoreBreakdown {
 
 export const score = {
   get: (user_id: string, token: string, season?: string) =>
-    request<ScoreBreakdown>(`/score/${user_id}${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
+    cachedRequest<ScoreBreakdown>(`/score/${user_id}${season ? `?season=${season}` : ""}`, 2 * MINUTE, { headers: authHeaders(token) }),
 };
 
 // --- Classement ---
@@ -373,16 +441,17 @@ export interface VenueEvolution {
 }
 
 export const classement = {
+  // 2 min : assez court pour suivre les résultats un jour de course
   global: (season?: string) =>
-    request<PlayerPoints[]>(`/classement${season ? `?season=${season}` : ""}`),
+    cachedRequest<PlayerPoints[]>(`/classement${season ? `?season=${season}` : ""}`, 2 * MINUTE),
 
   league: (league_id: string, token: string, season?: string) =>
-    request<PlayerPoints[]>(`/classement/league/${league_id}${season ? `?season=${season}` : ""}`, {
+    cachedRequest<PlayerPoints[]>(`/classement/league/${league_id}${season ? `?season=${season}` : ""}`, 2 * MINUTE, {
       headers: authHeaders(token),
     }),
 
   evolution: (season?: string) =>
-    request<VenueEvolution[]>(`/classement/evolution${season ? `?season=${season}` : ""}`),
+    cachedRequest<VenueEvolution[]>(`/classement/evolution${season ? `?season=${season}` : ""}`, 2 * MINUTE),
 };
 
 // --- Calendrier & Résultats ---
@@ -448,13 +517,15 @@ export interface RaceResult {
 
 export const calendar = {
   venues: (token: string, season?: string) =>
-    request<VenueInfo[]>(`/calendar${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
+    cachedRequest<VenueInfo[]>(`/calendar${season ? `?season=${season}` : ""}`, 2 * MINUTE, { headers: authHeaders(token) }),
 
   results: (race_id: string, token: string, season?: string) =>
-    request<RaceResult[]>(`/calendar/${race_id}/results${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
+    cachedRequest<RaceResult[]>(`/calendar/${race_id}/results${season ? `?season=${season}` : ""}`, 2 * MINUTE, { headers: authHeaders(token) }),
 
+  // Court (1 min) : sert surtout à fusionner les appels simultanés du bandeau
+  // d'état et des notifications de course, sans retarder le direct.
   status: (token: string, season?: string) =>
-    request<DataStatus>(`/calendar/status${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
+    cachedRequest<DataStatus>(`/calendar/status${season ? `?season=${season}` : ""}`, MINUTE, { headers: authHeaders(token) }),
 };
 
 // --- Race pronostics ---
@@ -504,18 +575,25 @@ export const racePronostics = {
   league: (league_id: string, token: string, season?: string) =>
     request<LeagueRacePronosticsResponse>(`/race-pronostics/league/${league_id}${season ? `?season=${season}` : ""}`, { headers: authHeaders(token) }),
 
+  // Le prono course apparaît dans le statut (bandeau "ton prono") et les scores
   set: (race_id: string, ibu_id: string, token: string, season?: string) =>
-    request<RacePronosticsResponse>(`/race-pronostics/${race_id}${season ? `?season=${season}` : ""}`, {
-      method: "PUT",
-      headers: authHeaders(token),
-      body: JSON.stringify({ ibu_id }),
-    }),
+    thenInvalidate(
+      request<RacePronosticsResponse>(`/race-pronostics/${race_id}${season ? `?season=${season}` : ""}`, {
+        method: "PUT",
+        headers: authHeaders(token),
+        body: JSON.stringify({ ibu_id }),
+      }),
+      "/calendar/status", "/classement", "/score",
+    ),
 
   remove: (race_id: string, token: string, season?: string) =>
-    request<void>(`/race-pronostics/${race_id}${season ? `?season=${season}` : ""}`, {
-      method: "DELETE",
-      headers: authHeaders(token),
-    }),
+    thenInvalidate(
+      request<void>(`/race-pronostics/${race_id}${season ? `?season=${season}` : ""}`, {
+        method: "DELETE",
+        headers: authHeaders(token),
+      }),
+      "/calendar/status", "/classement", "/score",
+    ),
 };
 
 // --- Standings IBU ---
@@ -528,8 +606,8 @@ export interface SeasonProgress {
 
 export const standings = {
   get: (gender: "Men" | "Women", season?: string) =>
-    request<StandingsResponse>(`/standings/${gender}${season ? `?season=${season}` : ""}`),
+    cachedRequest<StandingsResponse>(`/standings/${gender}${season ? `?season=${season}` : ""}`, 5 * MINUTE),
 
   progress: (gender: "Men" | "Women", season?: string) =>
-    request<SeasonProgress[]>(`/standings/${gender}/progress${season ? `?season=${season}` : ""}`),
+    cachedRequest<SeasonProgress[]>(`/standings/${gender}/progress${season ? `?season=${season}` : ""}`, 5 * MINUTE),
 };

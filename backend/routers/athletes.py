@@ -6,6 +6,7 @@ GET /athletes/{ibu_id}     → un athlète
 GET /athletes?gender=M|W   → filtré par genre
 """
 
+import logging
 import os
 import pickle
 import threading
@@ -21,6 +22,7 @@ from utils.biathlon_data import ATHLETES_BY_IBUID, FLAGS, NB_VENUES_BY_SEASON, a
 from utils.cache_helpers import CACHE_ATHLETES_DIR, cache_path, save_pickle_atomic
 
 router = APIRouter(prefix="/athletes", tags=["athletes"])
+logger = logging.getLogger(__name__)
 
 _STANDINGS_ATTRS = ("general", "sprint", "pursuit", "individual", "mass_start")
 
@@ -88,32 +90,64 @@ PRIORITY_TTL = timedelta(hours=24)
 _priority_lock = threading.Lock()
 
 
-def _read_fresh_priority(path: str) -> tuple[set[str], set[str]] | None:
+PriorityIds = tuple[set[str], set[str]]
+
+
+def _read_priority(path: str) -> tuple[PriorityIds | None, bool]:
+    """(données en cache ou None, encore fraîches ?)"""
     if not os.path.exists(path):
-        return None
+        return None, False
     try:
         with open(path, "rb") as f:
             cached = pickle.load(f)
-        if datetime.now(timezone.utc) - cached["timestamp"] < PRIORITY_TTL:
-            return cached["data"]
+        return cached["data"], datetime.now(timezone.utc) - cached["timestamp"] < PRIORITY_TTL
     except Exception:  # fichier illisible ou ancien format → recalcul
-        pass
-    return None
+        return None, False
 
 
-def _priority_ibu_ids(season: str) -> tuple[set[str], set[str]]:
+def _refresh_priority(season: str, path: str) -> PriorityIds:
+    data = _compute_priority_ibu_ids(season, IBUClient(season_code=season))
+    save_pickle_atomic(path, {"data": data, "timestamp": datetime.now(timezone.utc)})
+    return data
+
+
+def _refresh_in_background(season: str, path: str) -> None:
+    # Verrou pris sans attendre : si un recalcul tourne déjà, on n'en lance pas un 2e
+    if not _priority_lock.acquire(blocking=False):
+        return
+
+    def run():
+        try:
+            _refresh_priority(season, path)
+        except Exception:
+            logger.exception("Recalcul en arrière-plan de la priorité des athlètes en échec")
+        finally:
+            _priority_lock.release()
+
+    threading.Thread(target=run, name=f"athletes-priority-{season}", daemon=True).start()
+
+
+def _priority_ibu_ids(season: str) -> PriorityIds:
+    """
+    Classement de priorité, servi depuis le cache disque :
+      - frais (< 24h) → servi tel quel ;
+      - périmé → servi quand même, et recalculé en arrière-plan : aucun joueur
+        n'attend les ~10s du recalcul quotidien ;
+      - absent (cache vidé par un déploiement) → calculé tout de suite. Le
+        préchauffage au démarrage (main.py) le fait normalement avant tout le monde.
+    """
     path = cache_path(CACHE_ATHLETES_DIR, f"priority_ibu_ids_{season}.pkl")
-    data = _read_fresh_priority(path)
+    data, fresh = _read_priority(path)
     if data is not None:
+        if not fresh:
+            _refresh_in_background(season, path)
         return data
     with _priority_lock:
         # Une autre requête a pu finir le calcul pendant qu'on attendait le verrou
-        data = _read_fresh_priority(path)
+        data, _ = _read_priority(path)
         if data is not None:
             return data
-        data = _compute_priority_ibu_ids(season, IBUClient(season_code=season))
-        save_pickle_atomic(path, {"data": data, "timestamp": datetime.now(timezone.utc)})
-        return data
+        return _refresh_priority(season, path)
 
 
 def warm_up(season: str) -> None:

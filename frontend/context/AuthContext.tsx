@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { invalidateApiCache } from "@/lib/api";
 
 interface AuthUser {
   user_id: string;
@@ -54,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("auth");
     localStorage.removeItem("currentLeague");
     localStorage.removeItem("hasPronos");
+    invalidateApiCache(); // rien ne doit rester d'un compte à l'autre sur le même appareil
   };
 
   const selectLeague = (league: CurrentLeague | null) => {

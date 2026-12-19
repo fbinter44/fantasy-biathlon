@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
-import { calendar, DataStatus, LiveRace, RecentResult } from "@/lib/api";
+import { calendar, DataStatus, invalidateApiCache, LiveRace, RecentResult } from "@/lib/api";
 
 const GENDER_LABEL: Record<string, string> = { Men: "H", Women: "F" };
 const SEEN_RESULTS_KEY = "seenOfficialResults";
@@ -167,7 +167,11 @@ function ResultsSheet({
 
         <Link
           href={canSeeClub ? "/ligue/classement" : "/mes-resultats"}
-          onClick={onClose}
+          onClick={() => {
+            // Le classement en cache peut dater d'avant ces résultats
+            invalidateApiCache("/classement", "/score", "/calendar");
+            onClose();
+          }}
           className="mt-3 block text-center px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
         >
           {canSeeClub ? "Voir le classement du club" : "Voir mes résultats"}
