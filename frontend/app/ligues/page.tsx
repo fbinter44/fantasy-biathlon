@@ -179,6 +179,7 @@ export default function LiguesPage() {
     try {
       await leagues.create(newName.trim(), user.token);
       setNewName("");
+      setMobileForm(null);
       setActionMsg(`Ski Club "${newName.trim()}" créé !`);
       fetchLeagues();
     } catch (err: unknown) {
@@ -192,6 +193,7 @@ export default function LiguesPage() {
     try {
       const league = await leagues.join(joinCode.trim(), user.token);
       setJoinCode("");
+      setMobileForm(null);
       setActionMsg(`Tu as rejoint "${league.name}" !`);
       fetchLeagues();
     } catch (err: unknown) {
@@ -260,7 +262,7 @@ export default function LiguesPage() {
       )}
 
       {/* Ordinateur : liste des clubs + colonne Créer / Rejoindre (largeur fixe).
-          Mobile : une seule colonne, liste puis formulaires. */}
+          Mobile : une seule colonne, boutons Créer / Rejoindre puis la liste. */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start">
         {/* Liste des ligues */}
         <section>
@@ -298,7 +300,7 @@ export default function LiguesPage() {
         {/* Créer / Rejoindre — sur mobile : en haut de page, repliés derrière
             deux boutons (sauf sans aucun club : cartes ouvertes d'office) */}
         <aside className="order-first lg:order-last space-y-4 lg:sticky lg:top-6">
-          <div className="grid grid-cols-2 gap-2 lg:hidden">
+          <div className={`grid grid-cols-2 gap-2 lg:hidden ${noClubs ? "hidden" : ""}`}>
             <button
               onClick={() => setMobileForm((f) => (f === "create" ? null : "create"))}
               aria-expanded={showCreate}
@@ -325,7 +327,6 @@ export default function LiguesPage() {
 
           {/* Créer : violet (distinct du bleu "Sélectionner" et du vert "Rejoindre") */}
           <section className={`${showCreate ? "block" : "hidden"} lg:block relative overflow-hidden p-4 rounded-2xl border border-violet-200 bg-linear-to-br from-violet-50 via-white to-fuchsia-100 shadow-sm`}>
-            <span aria-hidden className="pointer-events-none absolute -right-3 -top-4 text-7xl opacity-10 rotate-12 select-none">🏔️</span>
             <div className="relative flex items-center gap-3 mb-3">
               <span className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl bg-violet-600 text-white text-lg shadow-md shadow-violet-600/30">
                 {/* Croix dessinée en blanc : l'emoji ➕ (violet) se fondait dans la pastille */}
@@ -358,7 +359,6 @@ export default function LiguesPage() {
 
           {/* Rejoindre : vert, pour bien distinguer les deux actions */}
           <section className={`${showJoin ? "block" : "hidden"} lg:block relative overflow-hidden p-4 rounded-2xl border border-emerald-200 bg-linear-to-br from-emerald-50 via-white to-teal-100 shadow-sm`}>
-            <span aria-hidden className="pointer-events-none absolute -right-3 -top-4 text-7xl opacity-10 -rotate-12 select-none">⛷️</span>
             <div className="relative flex items-center gap-3 mb-3">
               <span className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl bg-emerald-600 text-white text-lg shadow-md shadow-emerald-600/30">
                 🔑

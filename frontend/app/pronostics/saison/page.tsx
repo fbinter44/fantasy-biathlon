@@ -7,6 +7,7 @@ import { athletes, pronostics, AthleteResponse, Top5, GlobeWinners } from "@/lib
 import { useSeason } from "@/context/SeasonContext";
 import { getPronosDeadline } from "@/lib/season";
 import AthleteSelect from "@/components/AthleteSelect";
+import BackLink from "@/components/BackLink";
 
 const TOTAL_FIELDS = 18; // 5 + 5 + 4 + 4
 
@@ -211,14 +212,12 @@ export default function ModifierPage() {
   return (
     <main className="max-w-7xl mx-auto px-4 py-8">
       {/* En-tête */}
-      <div className="flex items-center gap-3 mb-1">
-        <button onClick={() => router.back()} className="text-gray-400 hover:text-gray-600 transition-colors">
-          ← Retour
-        </button>
+      <div className="mb-3">
+        <BackLink href="/pronostics" label="Mes Pronos" />
       </div>
       {/* Titre + progression */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900 mb-3">📝 Mes pronostics</h1>
+        <h1 className="text-2xl font-bold text-gray-900 mb-3">📝 Pronos Saison</h1>
         <div className="flex items-center gap-3">
           <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
             <div

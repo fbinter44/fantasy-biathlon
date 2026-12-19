@@ -11,6 +11,7 @@ import {
 } from "@/lib/api";
 import { useSeason } from "@/context/SeasonContext";
 import AthleteSelect from "@/components/AthleteSelect";
+import BackLink from "@/components/BackLink";
 
 // ── Helpers ──────────────────────────────────────────────
 
@@ -284,29 +285,38 @@ export default function CourseParCoursePage() {
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
       {/* En-tête */}
-      <div className="flex items-center gap-3 mb-1">
-        <button onClick={() => router.back()} className="text-gray-400 hover:text-gray-600 transition-colors">
-          ← Retour
-        </button>
+      <div className="mb-3">
+        <BackLink href="/pronostics" label="Mes Pronos" />
       </div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-1">🎯 Pronos Course par Course</h1>
-      <div className="flex items-center justify-between mb-1">
-        <p className="text-sm text-gray-500">
-          Pronostique le vainqueur de chaque épreuve · <span className="text-blue-600 font-medium">10 pts</span> par bon pronostic
-        </p>
-        <Link
-          href="/calendrier"
-          className="text-sm text-blue-600 hover:text-blue-800 font-medium transition-colors shrink-0 ml-4"
-        >
-          📅 Voir les résultats →
-        </Link>
+      {/* Titre + lien résultats + barème + progression (même structure que Pronos Saison) */}
+      <div className="mb-6">
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <h1 className="text-2xl font-bold text-gray-900">🎯 Pronos Course</h1>
+          <Link
+            href="/calendrier"
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1 text-sm font-medium text-gray-600 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
+          >
+            📅 Résultats
+          </Link>
+        </div>
+        {/* Barème : toujours en "or", indépendamment de la progression */}
+        <span className="inline-block mb-3 rounded-full border border-amber-300 bg-linear-to-r from-amber-100 via-yellow-50 to-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 shadow-sm">
+          🏆 10 pts par vainqueur trouvé
+        </span>
+        <div className="flex items-center gap-3">
+          <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                totalRaces > 0 && filled === totalRaces ? "bg-green-500" : "bg-orange-500"
+              }`}
+              style={{ width: `${totalRaces ? (filled / totalRaces) * 100 : 0}%` }}
+            />
+          </div>
+          <span className="text-sm font-medium text-gray-500 shrink-0">
+            {loading ? "…" : `${filled}/${totalRaces}`}
+          </span>
+        </div>
       </div>
-      {!loading && (
-        <p className="text-xs text-gray-400 mb-6">
-          {filled} / {totalRaces} courses renseignées
-          {filled === totalRaces && totalRaces > 0 && " ✅"}
-        </p>
-      )}
 
       {loading && (
         <div className="space-y-4">
