@@ -6,15 +6,19 @@ GET /athletes/{ibu_id}     → un athlète
 GET /athletes?gender=M|W   → filtré par genre
 """
 
+import os
+import pickle
+import threading
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
 
 from backend.config import Settings, get_settings
-from backend.services.classement_cache import get_or_compute
 from core.ibu.client import IBUClient
 from utils.biathlon_data import ATHLETES_BY_IBUID, FLAGS, NB_VENUES_BY_SEASON, athlete_label, previous_season_code
-from utils.cache_helpers import CACHE_ATHLETES_DIR
+from utils.cache_helpers import CACHE_ATHLETES_DIR, cache_path, save_pickle_atomic
 
 router = APIRouter(prefix="/athletes", tags=["athletes"])
 
@@ -43,7 +47,7 @@ def _compute_priority_ibu_ids(season: str, client: IBUClient) -> tuple[set[str],
     Sur la saison courante ET la précédente, pour ne jamais avoir un résultat
     vide pendant la trêve, avant que la nouvelle saison n'ait produit de
     données. Coûteux (relit tous les résultats de courses de 2 saisons) —
-    voir get_or_compute côté appelant pour la mise en cache.
+    mis en cache 24h par _priority_ibu_ids.
     """
     top_ids: set[str] = set()
     participant_ids: set[str] = set()
@@ -74,15 +78,47 @@ def _compute_priority_ibu_ids(season: str, client: IBUClient) -> tuple[set[str],
     return top_ids, participant_ids
 
 
+# Le classement de priorité ne bouge qu'à l'arrivée de nouveaux biathlètes sur
+# le circuit : un recalcul par jour suffit. (Il suivait auparavant la moindre
+# évolution des données IBU — statut de course, résultat provisoire… — et
+# chaque recalcul à froid, après un déploiement, prenait ~10s.)
+PRIORITY_TTL = timedelta(hours=24)
+# Les listes H et F sont demandées en même temps par la page de pronos : sans
+# verrou, les deux requêtes faisaient chacune le même calcul en parallèle.
+_priority_lock = threading.Lock()
+
+
+def _read_fresh_priority(path: str) -> tuple[set[str], set[str]] | None:
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "rb") as f:
+            cached = pickle.load(f)
+        if datetime.now(timezone.utc) - cached["timestamp"] < PRIORITY_TTL:
+            return cached["data"]
+    except Exception:  # fichier illisible ou ancien format → recalcul
+        pass
+    return None
+
+
 def _priority_ibu_ids(season: str) -> tuple[set[str], set[str]]:
-    client = IBUClient(season_code=season)
-    return get_or_compute(
-        f"priority_ibu_ids_{season}.pkl",
-        client,
-        ["priority_ibu_ids"],  # pas de "sujets" à faire varier ici, seule la fraîcheur IBU compte
-        lambda: _compute_priority_ibu_ids(season, client),
-        cache_dir=CACHE_ATHLETES_DIR,
-    )
+    path = cache_path(CACHE_ATHLETES_DIR, f"priority_ibu_ids_{season}.pkl")
+    data = _read_fresh_priority(path)
+    if data is not None:
+        return data
+    with _priority_lock:
+        # Une autre requête a pu finir le calcul pendant qu'on attendait le verrou
+        data = _read_fresh_priority(path)
+        if data is not None:
+            return data
+        data = _compute_priority_ibu_ids(season, IBUClient(season_code=season))
+        save_pickle_atomic(path, {"data": data, "timestamp": datetime.now(timezone.utc)})
+        return data
+
+
+def warm_up(season: str) -> None:
+    """Précalcule le classement de priorité (appelé au démarrage du serveur)."""
+    _priority_ibu_ids(season)
 
 
 def _to_response(ibu_id: str, info: dict, is_active: bool = False) -> AthleteResponse:

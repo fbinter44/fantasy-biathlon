@@ -18,10 +18,15 @@ from backend.config import Settings
 
 _pool: ThreadedConnectionPool | None = None
 
-# Une connexion restée inactive plus longtemps est jetée plutôt que réutilisée :
-# en prod, le réseau entre Railway et Supabase coupe silencieusement les
-# connexions inactives, et la requête suivante plantait ("Connection timed out").
-_MAX_IDLE_SECONDS = 60
+# Le réseau entre Railway et Supabase a déjà coupé silencieusement des
+# connexions inactives (la requête suivante plantait : "Connection timed out").
+# On les jetait donc après 60s d'inactivité — mais rouvrir une connexion
+# (TLS + authentification) coûte ~1s, payée à presque chaque visite d'un petit
+# groupe de joueurs. Désormais une connexion inactive depuis plus de
+# _PING_AFTER_SECONDS est vérifiée par un "SELECT 1" (quelques ms) et n'est
+# remplacée que si ce test échoue ; tcp_user_timeout borne l'attente si la
+# connexion est morte sans que le serveur ne réponde.
+_PING_AFTER_SECONDS = 60
 _last_used: dict[int, float] = {}  # id(conn) → dernier retour dans la pool
 
 # ThreadedConnectionPool lève PoolError ("connection pool exhausted") dès que
@@ -50,17 +55,34 @@ def _get_pool(settings: Settings) -> ThreadedConnectionPool:
             connect_timeout=10,
             # Keepalives TCP : maintiennent la connexion ouverte et détectent vite une coupure.
             keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
+            # Données envoyées sans accusé de réception au-delà de 5s → connexion
+            # déclarée morte (au lieu d'attendre plusieurs minutes).
+            tcp_user_timeout=5000,
         )
     return _pool
 
 
+def _is_alive(conn) -> bool:
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1")
+        conn.rollback()  # referme la transaction implicite ouverte par le SELECT
+        return True
+    except psycopg2.Error:
+        return False
+
+
 def _checkout(pool: ThreadedConnectionPool):
-    """Prend une connexion saine dans la pool, en jetant les fermées ou trop longtemps inactives."""
+    """Prend une connexion saine dans la pool : les connexions fermées, ou
+    inactives depuis un moment et qui ne répondent plus, sont remplacées."""
     while True:
         conn = pool.getconn()
         last_used = _last_used.pop(id(conn), None)
-        if not conn.closed and (last_used is None or time.monotonic() - last_used < _MAX_IDLE_SECONDS):
-            return conn
+        if not conn.closed:
+            if last_used is None or time.monotonic() - last_used < _PING_AFTER_SECONDS:
+                return conn
+            if _is_alive(conn):
+                return conn
         pool.putconn(conn, close=True)
 
 

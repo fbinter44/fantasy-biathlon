@@ -5,6 +5,12 @@ On mocke api.services.db directement — chaque router importe ses fonctions
 depuis ce module, donc un seul point de patch suffit.
 """
 
+import os
+
+# Pas de préchauffage au démarrage de l'app en test (il appellerait l'IBU et la
+# vraie base) — voir _warm_up dans backend/main.py.
+os.environ["WARMUP_ON_STARTUP"] = "0"
+
 import pytest
 import bcrypt
 from contextlib import ExitStack

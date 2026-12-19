@@ -8,20 +8,60 @@ Swagger UI : http://localhost:8000/docs
 """
 
 import logging
+import os
+import threading
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
+from backend.config import get_settings
 from backend.rate_limit import limiter
 from backend.routers import auth, standings, pronostics, classement, leagues, athletes, calendar, race_pronostics, score, admin
+from backend.services import db
+from core.ibu.client import IBUClient
+
+_logger = logging.getLogger("uvicorn.error")  # logger déjà branché sur la sortie par uvicorn
+
+
+def _warm_up() -> None:
+    """
+    Le cache disque est vidé à chaque déploiement Railway : sans préchauffage,
+    les premiers visiteurs attendaient ~10s (données IBU retéléchargées course
+    par course, connexion à la base à ouvrir). On fait ce travail en arrière-
+    plan dès le démarrage ; une requête qui arrive entre-temps fonctionne
+    normalement (au pire, elle attend le même calcul).
+    """
+    start = time.perf_counter()
+    try:
+        settings = get_settings()
+        with db._conn(settings):
+            pass  # ouvre une 1ère connexion à la base
+        season = settings.ibu_season_code
+        client = IBUClient(season_code=season)
+        client.load_standings()
+        client.get_data_version()  # charge calendrier + résultats de la saison
+        athletes.warm_up(season)  # inclut la saison précédente
+        _logger.info("🔥 Préchauffage terminé en %.1f s", time.perf_counter() - start)
+    except Exception:
+        _logger.exception("Préchauffage en échec (sans gravité : les requêtes rechargeront les données)")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if os.getenv("WARMUP_ON_STARTUP", "1") != "0":
+        threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
+    yield
+
 
 app = FastAPI(
     title="Clean Shot API",
     description="Backend FastAPI pour l'app Fantasy Biathlon.",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # ---------------------------------------------------------
@@ -55,7 +95,6 @@ app.add_middleware(
 #  - en-tête Server-Timing : le navigateur (onglet Network → Timing)
 #    distingue ainsi le temps passé sur le serveur du temps réseau.
 # ---------------------------------------------------------
-_timing_logger = logging.getLogger("uvicorn.error")  # logger déjà branché sur la sortie par uvicorn
 SLOW_REQUEST_MS = 1000
 
 
@@ -71,7 +110,7 @@ async def timing_middleware(request: Request, call_next):
     if request.method != "OPTIONS":
         size_kb = int(response.headers.get("content-length", 0)) / 1024
         flag = " 🐢 LENT" if duration_ms >= SLOW_REQUEST_MS else ""
-        _timing_logger.info(
+        _logger.info(
             "⏱ %s %s → %s en %.0f ms (%.0f Ko)%s",
             request.method, request.url.path, response.status_code, duration_ms, size_kb, flag,
         )
