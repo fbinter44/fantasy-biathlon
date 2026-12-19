@@ -75,19 +75,21 @@ export default function MesResultatsPage() {
     async function load() {
       try {
         const [myLeagues, global] = await Promise.all([
-          leagues.mine(user!.token),
+          leagues.mineDetails(user!.token),
           classement.global(selected.code),
         ]);
         setGlobalRanking(global);
         setMyLeagueCount(myLeagues.length);
 
-        const perLeague = await Promise.all(
-          myLeagues.map(async (lg): Promise<LeagueRank | null> => {
-            const ranked = await classement.league(lg.league_id, user!.token, selected.code);
-            const mine = ranked.find((p) => p.user_id === user!.user_id);
-            return mine ? { league_id: lg.league_id, name: lg.name, rank: mine.rank, total: ranked.length } : null;
-          })
-        );
+        // Le classement d'un club = le classement global réduit à ses membres
+        // (les points ne dépendent pas du club) : calculé ici, sans un appel
+        // par club (~3s chacun auparavant).
+        const perLeague = myLeagues.map((lg): LeagueRank | null => {
+          const memberIds = new Set(lg.members.map((m) => m.user_id));
+          const ranked = global.filter((p) => memberIds.has(p.user_id));
+          const myIdx = ranked.findIndex((p) => p.user_id === user!.user_id);
+          return myIdx === -1 ? null : { league_id: lg.league_id, name: lg.name, rank: myIdx + 1, total: ranked.length };
+        });
         setMyLeagueRanks(perLeague.filter((r): r is LeagueRank => r !== null));
       } finally {
         setLoading(false);

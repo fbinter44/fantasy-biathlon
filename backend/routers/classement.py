@@ -2,7 +2,7 @@
 Routes classement fantasy.
 
 GET /classement                     → classement global (toutes ligues confondues)
-GET /classement/league/{league_id}  → classement d'une ligue
+GET /classement/league/{league_id}  → classement d'une ligue (membres uniquement) = extrait du global
 GET /classement/evolution           → évolution du classement race par race
 """
 
@@ -12,7 +12,7 @@ from backend.config import Settings, get_settings
 from backend.dependencies import get_current_user
 from backend.models.standings import PlayerPoints, VenueEvolution
 from utils.biathlon_data import VENUES_NAMES
-from backend.services.db import get_all_users, get_all_pronostics, get_all_leagues, get_all_race_pronostics
+from backend.services.db import get_all_users, get_all_pronostics, get_all_leagues, get_all_race_pronostics, get_league_by_id
 from backend.services.classement_cache import get_or_compute, pronos_fingerprint_seed
 from core.ibu.client import IBUClient
 from core.scoring.scoring_service import compute_all_players_points
@@ -74,7 +74,13 @@ def global_classement(
     season: str = Query(None),
     settings: Settings = Depends(get_settings),
 ):
-    s = season or settings.ibu_season_code
+    return _global_ranking(settings, season or settings.ibu_season_code)
+
+
+def _global_ranking(settings: Settings, s: str) -> list[PlayerPoints]:
+    """Classement de tous les joueurs (mis en cache). Les points d'un joueur ne
+    dépendent que de ses pronos et des résultats IBU, pas de sa ligue : le
+    classement d'une ligue en est un simple extrait (voir league_classement)."""
     users = get_all_users(settings)
     all_member_ids = [u["user_id"] for u in users]
     username_map = {u["user_id"]: u["username"] for u in users}
@@ -107,40 +113,24 @@ def global_classement(
 def league_classement(
     league_id: str,
     season: str = Query(None),
+    current_user: str = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ):
-    from backend.services.db import get_league_by_id
     s = season or settings.ibu_season_code
     league = get_league_by_id(league_id, settings)
-    if not league:
+    member_ids = set(parse_members(league["members"])) if league else set()
+    # Réservé aux membres (pseudos + points de la ligue) ; même 404 qu'une ligue inexistante
+    if current_user not in member_ids:
         raise HTTPException(status_code=404, detail="Ligue introuvable.")
+    return league_ranking(_global_ranking(settings, s), member_ids)
 
-    member_ids = parse_members(league["members"])
-    users = get_all_users(settings)
-    username_map = {u["user_id"]: u["username"] for u in users}
-    client = _ibu_client(settings, s)
-    records = get_all_pronostics(settings, s)
 
-    def compute() -> list[PlayerPoints]:
-        if not records:
-            return []  # personne n'a encore soumis de pronos pour cette saison
-        df = load_pronostics_from_records(records)
-        df_league = df[df["user_id"].isin(member_ids)]
-        if df_league.empty:
-            return []  # aucun membre de cette ligue n'a de pronos
-        top5_h, top5_f, globes = parse_pronostics(df_league)
-        predictions = build_player_bets(top5_h, top5_f, globes)
-
-        men_st, women_st = client.load_standings()
-        points_map = compute_all_players_points(predictions, men_st, women_st)
-
-        all_race_pronos, venues = _load_race_winner_data(settings, s)
-        _add_race_points(points_map, all_race_pronos, venues)
-
-        return _rank_players(points_map, username_map)
-
-    seed = _id_username_seed(users, member_ids) + pronos_fingerprint_seed(records)
-    return get_or_compute(f"league_{league_id}_{s}.pkl", client, seed, compute)
+def league_ranking(global_ranking: list[PlayerPoints], member_ids: set[str]) -> list[PlayerPoints]:
+    """Extrait du classement global, renuméroté. Chaque ligue faisait auparavant
+    son propre calcul complet (et son propre cache) : Mes Résultats en lançait
+    un par ligue en parallèle, ~3s chacun."""
+    members = [p for p in global_ranking if p.user_id in member_ids]
+    return [p.model_copy(update={"rank": i}) for i, p in enumerate(members, start=1)]
 
 
 @router.get("/evolution", response_model=list[VenueEvolution])

@@ -245,13 +245,19 @@ export interface AthleteResponse {
 }
 
 export const athletes = {
-  list: (gender?: "M" | "W", season?: string) => {
-    const params = new URLSearchParams();
-    if (gender) params.set("gender", gender);
+  list: async (gender?: "M" | "W", season?: string): Promise<AthleteResponse[]> => {
+    if (!gender) {
+      // Liste complète = listes H + F, qui sont déjà en cache si on est passé
+      // par Mes Pronos (au lieu de retélécharger ~300 Ko de plus). Ordre : H
+      // puis F, chacune dans l'ordre de priorité — les pages qui l'utilisent la
+      // filtrent par genre ou y cherchent un nom, cet ordre leur convient.
+      const [men, women] = await Promise.all([athletes.list("M", season), athletes.list("W", season)]);
+      return [...men, ...women];
+    }
+    const params = new URLSearchParams({ gender });
     if (season) params.set("season", season);
-    const qs = params.toString();
     // Liste quasi statique (recalculée côté serveur une fois par jour) et lourde
-    return cachedRequest<AthleteResponse[]>(`/athletes${qs ? `?${qs}` : ""}`, 30 * MINUTE);
+    return cachedRequest<AthleteResponse[]>(`/athletes?${params}`, 30 * MINUTE);
   },
 };
 

@@ -90,6 +90,27 @@ class TestGetLeague:
             TEST_LEAGUES.clear()
 
 
+class TestLeagueClassementAccess:
+    """Le classement d'une ligue (pseudos + points) est réservé à ses membres."""
+
+    def test_requires_auth(self, client):
+        resp = client.get("/classement/league/leagueX")
+        assert resp.status_code in (401, 403)
+
+    def test_non_member_gets_404(self, client, auth_headers):
+        from tests.integration.conftest import TEST_LEAGUES
+        _add_league("leagueX", "other_user", "SECRET")
+        try:
+            resp = client.get("/classement/league/leagueX", headers=auth_headers)
+            assert resp.status_code == 404
+        finally:
+            TEST_LEAGUES.clear()
+
+    def test_unknown_league_gets_404(self, client, auth_headers):
+        resp = client.get("/classement/league/unknown_xyz", headers=auth_headers)
+        assert resp.status_code == 404
+
+
 class TestGetMyLeaguesDetails:
 
     def test_requires_auth(self, client):

@@ -41,6 +41,16 @@ describe("cache des lectures API", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("la liste complète des athlètes réutilise les listes H et F", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      jsonResponse([{ ibu_id: url.includes("gender=M") ? "H1" : "F1" }]));
+    await athletes.list("M", "2627");
+    await athletes.list("W", "2627");
+    const all = await athletes.list(undefined, "2627");
+    expect(all.map((a) => a.ibu_id)).toEqual(["H1", "F1"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2); // pas de 3e téléchargement
+  });
+
   it("ne partage pas les données entre deux comptes", async () => {
     await leagues.mine("token-alice");
     await leagues.mine("token-bob");
