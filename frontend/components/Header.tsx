@@ -30,6 +30,100 @@ const NAV_IBU = [
 // Pages accessibles en hors-saison (doit correspondre à BYPASS_PATHS dans AppGuard)
 const OFFSEASON_ACCESSIBLE = new Set(["/ligues", "/compte", "/calendrier"]);
 
+/** Une couleur par « coin » : sobre au repos, pastille colorée au survol
+ * et quand la page affichée appartient à ce coin. Classes écrites en entier
+ * pour que Tailwind les détecte. */
+const THEMES = {
+  personal: {
+    icon: "👤",
+    hover: "hover:bg-blue-50 hover:text-blue-800",
+    on: "bg-blue-100 text-blue-800",
+    bar: "bg-blue-500",
+    item: "bg-blue-50 text-blue-700 font-medium",
+  },
+  ibu: {
+    icon: "🌍",
+    hover: "hover:bg-teal-50 hover:text-teal-800",
+    on: "bg-teal-100 text-teal-800",
+    bar: "bg-teal-500",
+    item: "bg-teal-50 text-teal-700 font-medium",
+  },
+  club: {
+    icon: "🏔️",
+    hover: "hover:bg-violet-50 hover:text-violet-800",
+    on: "bg-violet-100 text-violet-800",
+    bar: "bg-violet-500",
+    item: "bg-violet-50 text-violet-700 font-medium",
+  },
+} as const;
+type ThemeKey = keyof typeof THEMES;
+type MenuKey = "personal" | "league" | "clubs" | "ibu";
+
+function Chevron({ open = false, className = "w-3.5 h-3.5" }: { open?: boolean; className?: string }) {
+  return (
+    <svg className={`${className} transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+    </svg>
+  );
+}
+
+function LogoutIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 2v10" />
+    </svg>
+  );
+}
+
+/** Petit point rouge « il te reste des pronos à remplir ». */
+function TodoDot() {
+  return (
+    <span className="relative flex w-2 h-2" title="Il te reste des pronos à remplir">
+      <span className="absolute inline-flex w-full h-full rounded-full bg-red-400 opacity-75 animate-ping" />
+      <span className="relative inline-flex w-2 h-2 rounded-full bg-red-500" />
+    </span>
+  );
+}
+
+/** Pastille ronde avec l'initiale du pseudo (même style que Mon Compte). */
+function Avatar({ name, size = "w-7 h-7 text-xs" }: { name: string; size?: string }) {
+  return (
+    <span className={`${size} shrink-0 rounded-full bg-blue-600 text-white font-semibold flex items-center justify-center ring-2 ring-white`}>
+      {name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+/** Bouton d'un coin dans la barre (ordinateur). */
+function NavTrigger({
+  theme, label, open, active, disabled = false, dot = false,
+}: {
+  theme: ThemeKey;
+  label: string;
+  open: boolean;
+  active: boolean;
+  disabled?: boolean;
+  dot?: boolean;
+}) {
+  const t = THEMES[theme];
+  const state = disabled
+    ? "text-gray-300 cursor-not-allowed"
+    : open || active ? t.on : `text-gray-600 ${t.hover}`;
+  return (
+    <button className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors ${state}`}>
+      <span aria-hidden className={disabled ? "opacity-40" : ""}>{t.icon}</span>
+      {label}
+      {dot && <TodoDot />}
+      <Chevron className="w-3.5 h-3.5 mt-0.5 opacity-70" />
+      {/* Trait de couleur posé sur le bord bas du bandeau : la section en cours */}
+      {active && !disabled && (
+        <span className={`absolute -bottom-3 left-3 right-3 h-0.75 rounded-full ${t.bar}`} />
+      )}
+    </button>
+  );
+}
+
 /** Entrée "Changer de ski club" du menu du club sélectionné : les AUTRES
  * clubs du joueur s'affichent au survol (ordinateur) ou à l'appui (mobile).
  * On reste sur la page courante, qui se recharge avec le nouveau club.
@@ -56,9 +150,7 @@ function SwitchClubs({
           className="flex items-center justify-between text-left px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg"
         >
           🔁 Changer de ski club
-          <svg className={`w-4 h-4 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
+          <Chevron open={open} className="w-4 h-4" />
         </button>
         {open && (
           <div className="pl-3 flex flex-col gap-0.5">
@@ -115,11 +207,13 @@ function SwitchClubs({
 
 function DropdownMenu({
   items,
+  theme,
   onClose,
   isFutureSeason = false,
   children,
 }: {
   items: { href: string; label: string }[];
+  theme: ThemeKey;
   onClose: () => void;
   isFutureSeason?: boolean;
   children?: React.ReactNode;
@@ -147,7 +241,7 @@ function DropdownMenu({
             onClick={onClose}
             className={`block px-4 py-2 text-sm transition-colors ${
               pathname === href
-                ? "bg-blue-50 text-blue-700 font-medium"
+                ? THEMES[theme].item
                 : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
             }`}
           >
@@ -157,6 +251,35 @@ function DropdownMenu({
       })}
       {children}
     </div>
+  );
+}
+
+/** En-tête d'une section du menu tiroir (mobile). */
+function MobileSectionButton({
+  theme, label, open, active, dot = false, onClick,
+}: {
+  theme: ThemeKey;
+  label: string;
+  open: boolean;
+  active: boolean;
+  dot?: boolean;
+  onClick: () => void;
+}) {
+  const t = THEMES[theme];
+  return (
+    <button
+      onClick={onClick}
+      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors ${
+        open || active ? t.on : `text-gray-700 ${t.hover}`
+      }`}
+    >
+      <span className="flex items-center gap-2 min-w-0">
+        <span aria-hidden>{t.icon}</span>
+        <span className="truncate">{label}</span>
+        {dot && <TodoDot />}
+      </span>
+      <Chevron open={open} className="w-4 h-4 shrink-0" />
+    </button>
   );
 }
 
@@ -171,9 +294,9 @@ export default function Header() {
   // archivée reste consultable même sans pronos remplis pour la saison en cours.
   const leagueAccessible = hasPronos || selected.code !== defaultSeason.code;
 
-  const [openMenu, setOpenMenu] = useState<"personal" | "league" | "clubs" | "ibu" | null>(null);
+  const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [mobileSection, setMobileSection] = useState<"personal" | "league" | "clubs" | "ibu" | null>(null);
+  const [mobileSection, setMobileSection] = useState<MenuKey | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Liste des ski clubs pour le sélecteur rapide "Le Coin Ski Club" (aucun
@@ -187,7 +310,7 @@ export default function Header() {
     leagues.mine(user.token).then(setMyLeagues).catch(() => setMyLeagues([]));
   }, [user, pathname]);
 
-  function enterMenu(menu: "personal" | "league" | "clubs" | "ibu") {
+  function enterMenu(menu: MenuKey) {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     setOpenMenu(menu);
   }
@@ -206,6 +329,18 @@ export default function Header() {
 
   // Bandeau visible quand on consulte une saison archivée (≠ saison par défaut)
   const isViewingPastSeason = selected.code !== availableSeasons[0]?.code;
+
+  // Coin auquel appartient la page affichée (pour le surligner)
+  const inSection = (items: { href: string }[]) =>
+    items.some(({ href }) => pathname === href || pathname.startsWith(href + "/"));
+  const activeSection: ThemeKey | null =
+    inSection(NAV_PERSONAL) ? "personal"
+    : inSection(NAV_IBU) ? "ibu"
+    : pathname.startsWith("/ligue/") ? "club"
+    : null;
+
+  // Pronos saison incomplets alors qu'on peut encore les remplir
+  const pronosTodo = !hasPronos && !isReadOnly && !isFutureSeason;
 
   return (
     <>
@@ -228,27 +363,34 @@ export default function Header() {
               <Logo height={36} />
             </Link>
             {availableSeasons.length > 1 && (
-              <select
-                value={selected.code}
-                onChange={(e) => {
-                  const s = availableSeasons.find((x) => x.code === e.target.value);
-                  if (s) setSelected(s);
-                }}
-                className={`text-xs px-2 py-1 rounded-lg border transition-colors focus:outline-none ${
+              <label
+                className={`relative flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
                   isReadOnly
-                    ? "border-amber-300 bg-amber-50 text-amber-700"
-                    : "border-gray-200 bg-gray-50 text-gray-600"
+                    ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                    : "border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100"
                 }`}
               >
-                {availableSeasons.map((s) => (
-                  <option key={s.code} value={s.code}>{s.label}</option>
-                ))}
-              </select>
+                <span aria-hidden>{isReadOnly ? "📖" : "❄️"}</span>
+                <select
+                  aria-label="Saison"
+                  value={selected.code}
+                  onChange={(e) => {
+                    const s = availableSeasons.find((x) => x.code === e.target.value);
+                    if (s) setSelected(s);
+                  }}
+                  className="appearance-none bg-transparent pr-4 cursor-pointer focus:outline-none"
+                >
+                  {availableSeasons.map((s) => (
+                    <option key={s.code} value={s.code}>{s.label}</option>
+                  ))}
+                </select>
+                <Chevron className="w-3 h-3 absolute right-2 pointer-events-none opacity-70" />
+              </label>
             )}
           </div>
 
           {/* Desktop nav */}
-          <nav className="hidden md:flex items-center gap-2">
+          <nav className="hidden md:flex items-center gap-1.5">
 
             {/* Dropdown "Mon Coin Perso" */}
             <div
@@ -256,18 +398,15 @@ export default function Header() {
               onMouseEnter={() => enterMenu("personal")}
               onMouseLeave={leaveMenu}
             >
-              <button className={`flex items-center gap-1 px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                openMenu === "personal"
-                  ? "bg-gray-100 text-gray-900"
-                  : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-              }`}>
-                Mon Coin Perso
-                <svg className="w-3.5 h-3.5 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
+              <NavTrigger
+                theme="personal"
+                label="Mon Coin Perso"
+                open={openMenu === "personal"}
+                active={activeSection === "personal"}
+                dot={pronosTodo}
+              />
               {openMenu === "personal" && (
-                <DropdownMenu items={NAV_PERSONAL} onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason} />
+                <DropdownMenu items={NAV_PERSONAL} theme="personal" onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason} />
               )}
             </div>
 
@@ -277,38 +416,31 @@ export default function Header() {
               onMouseEnter={() => enterMenu("ibu")}
               onMouseLeave={leaveMenu}
             >
-              <button className={`flex items-center gap-1 px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                openMenu === "ibu"
-                  ? "bg-gray-100 text-gray-900"
-                  : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-              }`}>
-                Le Coin IBU
-                <svg className="w-3.5 h-3.5 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
+              <NavTrigger
+                theme="ibu"
+                label="Le Coin IBU"
+                open={openMenu === "ibu"}
+                active={activeSection === "ibu"}
+              />
               {openMenu === "ibu" && (
-                <DropdownMenu items={NAV_IBU} onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason} />
+                <DropdownMenu items={NAV_IBU} theme="ibu" onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason} />
               )}
             </div>
 
-            {/* Dropdown "Mes Ski Clubs" — sélecteur rapide, visible seulement si AUCUNE ligue sélectionnée */}
+            {/* Dropdown "Le Coin Ski Club" — sélecteur rapide, visible seulement si AUCUNE ligue sélectionnée */}
             {!currentLeague && (
               <div
                 className="relative"
                 onMouseEnter={() => enterMenu("clubs")}
                 onMouseLeave={leaveMenu}
               >
-                <button className={`flex items-center gap-1 px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                  myLeagues.length === 0
-                    ? "text-gray-300 cursor-not-allowed"
-                    : openMenu === "clubs" ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                }`}>
-                  Le Coin Ski Club
-                  <svg className="w-3.5 h-3.5 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
+                <NavTrigger
+                  theme="club"
+                  label="Le Coin Ski Club"
+                  open={openMenu === "clubs"}
+                  active={activeSection === "club"}
+                  disabled={myLeagues.length === 0}
+                />
                 {openMenu === "clubs" && (
                   myLeagues.length === 0 ? (
                     <div className="absolute top-full left-0 mt-1 w-64 bg-white border border-gray-200 rounded-xl shadow-lg p-4 z-50">
@@ -331,9 +463,9 @@ export default function Header() {
                         <Link
                           href="/ligues"
                           onClick={() => setOpenMenu(null)}
-                          className="block px-4 py-2 text-xs text-blue-600 hover:bg-gray-50"
+                          className="block px-4 py-2 text-xs text-violet-700 hover:bg-gray-50"
                         >
-                          Gérer mes ski clubs →
+                          ⚙️ Gérer mes ski clubs
                         </Link>
                       </div>
                     </div>
@@ -342,27 +474,24 @@ export default function Header() {
               </div>
             )}
 
-            {/* Dropdown "Mon Ski Club" — visible seulement si ligue sélectionnée */}
+            {/* Dropdown du club sélectionné */}
             {currentLeague && (
               <div
                 className="relative"
                 onMouseEnter={() => enterMenu("league")}
                 onMouseLeave={leaveMenu}
               >
-                <button className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                  leagueAccessible
-                    ? openMenu === "league" ? "bg-blue-700 text-white" : "bg-blue-600 text-white hover:bg-blue-700"
-                    : "bg-gray-200 text-gray-400 cursor-not-allowed"
-                }`}>
-                  🏔️ {currentLeague.name}
-                  <svg className="w-3.5 h-3.5 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
+                <NavTrigger
+                  theme="club"
+                  label={currentLeague.name}
+                  open={openMenu === "league"}
+                  active={activeSection === "club"}
+                  disabled={!leagueAccessible}
+                />
                 {openMenu === "league" && (
                   leagueAccessible
                     ? (
-                      <DropdownMenu items={NAV_LEAGUE} onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason}>
+                      <DropdownMenu items={NAV_LEAGUE} theme="club" onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason}>
                         <SwitchClubs
                           leagues={myLeagues}
                           currentId={currentLeague.league_id}
@@ -389,37 +518,50 @@ export default function Header() {
             )}
           </nav>
 
-          {/* Desktop : règles + user + logout */}
-          <div className="hidden md:flex items-center gap-3 shrink-0">
-            <Link href="/reglement" className="text-sm text-gray-500 hover:text-gray-800 transition-colors">
+          {/* Desktop : règles + compte + déconnexion */}
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            <Link
+              href="/reglement"
+              className={`px-3 py-1 rounded-full border text-sm transition-colors ${
+                pathname === "/reglement"
+                  ? "border-gray-300 bg-gray-100 text-gray-900"
+                  : "border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+              }`}
+            >
               📘 Comment jouer
             </Link>
-            <span className="text-gray-200">|</span>
-            <span className="text-sm font-medium text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-100">
-              {user.username}
-            </span>
+            <Link
+              href="/compte"
+              title="Mon compte"
+              className={`flex items-center gap-2 pl-1 pr-3 py-1 rounded-full transition-colors ${
+                pathname === "/compte" ? "bg-blue-100" : "hover:bg-gray-100"
+              }`}
+            >
+              <Avatar name={user.username} />
+              <span className="text-sm font-medium text-gray-800 max-w-32 truncate">{user.username}</span>
+            </Link>
             <button
               onClick={handleLogout}
               title="Me déconnecter"
               aria-label="Me déconnecter"
-              className="p-1.5 rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors"
+              className="p-2 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 2v10" />
-              </svg>
+              <LogoutIcon />
             </button>
           </div>
 
-          {/* Mobile : hamburger */}
+          {/* Mobile : hamburger (point rouge si pronos à remplir) */}
           <button
-            className="md:hidden p-2 rounded-md text-gray-500 hover:bg-gray-100"
+            className="md:hidden relative p-2 rounded-md text-gray-500 hover:bg-gray-100"
             onClick={() => setDrawerOpen(true)}
             aria-label="Menu"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
             </svg>
+            {pronosTodo && (
+              <span className="absolute top-1 right-1"><TodoDot /></span>
+            )}
           </button>
         </div>
       </header>
@@ -444,15 +586,14 @@ export default function Header() {
 
               {/* Section Mon Coin Perso */}
               <div className="px-3">
-                <button
+                <MobileSectionButton
+                  theme="personal"
+                  label="Mon Coin Perso"
+                  open={mobileSection === "personal"}
+                  active={activeSection === "personal"}
+                  dot={pronosTodo}
                   onClick={() => setMobileSection(mobileSection === "personal" ? null : "personal")}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                >
-                  Mon Coin Perso
-                  <svg className={`w-4 h-4 transition-transform ${mobileSection === "personal" ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
+                />
                 {mobileSection === "personal" && (
                   <div className="mt-1 flex flex-col gap-0.5 pl-2">
                     {NAV_PERSONAL.map(({ href, label }) => {
@@ -462,7 +603,12 @@ export default function Header() {
                           {label}
                         </span>
                       ) : (
-                        <Link key={href} href={href} onClick={() => setDrawerOpen(false)} className="px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg">
+                        <Link
+                          key={href}
+                          href={href}
+                          onClick={() => setDrawerOpen(false)}
+                          className={`px-3 py-2 text-sm rounded-lg ${pathname === href ? THEMES.personal.item : "text-gray-600 hover:bg-gray-50"}`}
+                        >
                           {label}
                         </Link>
                       );
@@ -471,17 +617,15 @@ export default function Header() {
                 )}
               </div>
 
-              {/* Section Le Coin de l'IBU */}
+              {/* Section Le Coin IBU */}
               <div className="px-3 mt-1">
-                <button
+                <MobileSectionButton
+                  theme="ibu"
+                  label="Le Coin IBU"
+                  open={mobileSection === "ibu"}
+                  active={activeSection === "ibu"}
                   onClick={() => setMobileSection(mobileSection === "ibu" ? null : "ibu")}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                >
-                  Le Coin IBU
-                  <svg className={`w-4 h-4 transition-transform ${mobileSection === "ibu" ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
+                />
                 {mobileSection === "ibu" && (
                   <div className="mt-1 flex flex-col gap-0.5 pl-2">
                     {NAV_IBU.map(({ href, label }) => {
@@ -491,7 +635,12 @@ export default function Header() {
                           {label}
                         </span>
                       ) : (
-                        <Link key={href} href={href} onClick={() => setDrawerOpen(false)} className="px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg">
+                        <Link
+                          key={href}
+                          href={href}
+                          onClick={() => setDrawerOpen(false)}
+                          className={`px-3 py-2 text-sm rounded-lg ${pathname === href ? THEMES.ibu.item : "text-gray-600 hover:bg-gray-50"}`}
+                        >
                           {label}
                         </Link>
                       );
@@ -500,19 +649,17 @@ export default function Header() {
                 )}
               </div>
 
-              {/* Section Mon Ski Club */}
+              {/* Section Ski Club */}
               <div className="px-3 mt-1">
                 {currentLeague ? (
                   <>
-                    <button
+                    <MobileSectionButton
+                      theme="club"
+                      label={currentLeague.name}
+                      open={mobileSection === "league"}
+                      active={activeSection === "club"}
                       onClick={() => setMobileSection(mobileSection === "league" ? null : "league")}
-                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700"
-                    >
-                      🏔️ {currentLeague.name}
-                      <svg className={`w-4 h-4 transition-transform ${mobileSection === "league" ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </button>
+                    />
                     {mobileSection === "league" && (
                       <div className="mt-1 pl-2">
                         {leagueAccessible ? (
@@ -522,7 +669,7 @@ export default function Header() {
                                 key={href}
                                 href={href}
                                 onClick={() => setDrawerOpen(false)}
-                                className="px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg"
+                                className={`px-3 py-2 text-sm rounded-lg ${pathname === href ? THEMES.club.item : "text-gray-600 hover:bg-gray-50"}`}
                               >
                                 {label}
                               </Link>
@@ -549,15 +696,13 @@ export default function Header() {
                   </p>
                 ) : (
                   <>
-                    <button
+                    <MobileSectionButton
+                      theme="club"
+                      label="Le Coin Ski Club"
+                      open={mobileSection === "clubs"}
+                      active={activeSection === "club"}
                       onClick={() => setMobileSection(mobileSection === "clubs" ? null : "clubs")}
-                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                    >
-                      Le Coin Ski Club
-                      <svg className={`w-4 h-4 transition-transform ${mobileSection === "clubs" ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </button>
+                    />
                     {mobileSection === "clubs" && (
                       <div className="mt-1 flex flex-col gap-0.5 pl-2">
                         {myLeagues.map((lg) => (
@@ -572,34 +717,45 @@ export default function Header() {
                         <Link
                           href="/ligues"
                           onClick={() => setDrawerOpen(false)}
-                          className="px-3 py-2 text-xs text-blue-600 hover:bg-gray-50 rounded-lg"
+                          className="px-3 py-2 text-xs text-violet-700 hover:bg-gray-50 rounded-lg"
                         >
-                          Gérer mes ski clubs →
+                          ⚙️ Gérer mes ski clubs
                         </Link>
                       </div>
                     )}
                   </>
                 )}
               </div>
-            </div>
 
-            {/* Footer */}
-            <div className="px-5 py-4 border-t border-gray-100 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-gray-600">{user.username}</span>
-                <Link href="/reglement" onClick={() => setDrawerOpen(false)} className="text-sm text-gray-400 hover:text-gray-600">
+              {/* Comment jouer */}
+              <div className="px-3 mt-3 pt-3 border-t border-gray-100">
+                <Link
+                  href="/reglement"
+                  onClick={() => setDrawerOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-gray-600 hover:bg-gray-50"
+                >
                   📘 Comment jouer
                 </Link>
               </div>
+            </div>
+
+            {/* Footer : compte + déconnexion */}
+            <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between gap-2">
+              <Link
+                href="/compte"
+                onClick={() => setDrawerOpen(false)}
+                className="flex items-center gap-2.5 min-w-0 pl-1 pr-3 py-1 rounded-full hover:bg-gray-100"
+              >
+                <Avatar name={user.username} size="w-8 h-8 text-sm" />
+                <span className="text-sm font-medium text-gray-800 truncate">{user.username}</span>
+              </Link>
               <button
                 onClick={handleLogout}
                 aria-label="Me déconnecter"
-                className="p-1.5 rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors"
+                title="Me déconnecter"
+                className="p-2 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 2v10" />
-                </svg>
+                <LogoutIcon />
               </button>
             </div>
           </div>
