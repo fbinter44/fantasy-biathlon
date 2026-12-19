@@ -47,11 +47,69 @@ class TestCreateLeague:
         assert resp.status_code == 422
 
 
+def _add_league(league_id: str, members: str, invite_code: str):
+    from tests.integration.conftest import TEST_LEAGUES
+    TEST_LEAGUES.append({
+        "league_id":   league_id,
+        "league_name": f"Club {league_id}",
+        "owner":       members.split(",")[0],
+        "members":     members,
+        "invite_code": invite_code,
+    })
+
+
 class TestGetLeague:
 
-    def test_unknown_league_returns_404(self, client):
+    def test_requires_auth(self, client):
         resp = client.get("/leagues/unknown_id_xyz")
+        assert resp.status_code in (401, 403)
+
+    def test_unknown_league_returns_404(self, client, auth_headers):
+        resp = client.get("/leagues/unknown_id_xyz", headers=auth_headers)
         assert resp.status_code == 404
+
+    def test_member_gets_details(self, client, auth_headers):
+        from tests.integration.conftest import TEST_LEAGUES
+        _add_league("leagueM", "other_user,test001", "MEMBER")
+        try:
+            resp = client.get("/leagues/leagueM", headers=auth_headers)
+            assert resp.status_code == 200
+            assert resp.json()["invite_code"] == "MEMBER"
+        finally:
+            TEST_LEAGUES.clear()
+
+    def test_non_member_gets_404(self, client, auth_headers):
+        """Pas de fuite des membres ni du code d'invitation hors de la ligue."""
+        from tests.integration.conftest import TEST_LEAGUES
+        _add_league("leagueX", "other_user", "SECRET")
+        try:
+            resp = client.get("/leagues/leagueX", headers=auth_headers)
+            assert resp.status_code == 404
+            assert "SECRET" not in resp.text
+        finally:
+            TEST_LEAGUES.clear()
+
+
+class TestGetMyLeaguesDetails:
+
+    def test_requires_auth(self, client):
+        resp = client.get("/leagues/details")
+        assert resp.status_code in (401, 403)
+
+    def test_returns_only_my_leagues_with_members(self, client, auth_headers):
+        from tests.integration.conftest import TEST_LEAGUES
+        _add_league("leagueA", "test001", "MINE01")
+        _add_league("leagueB", "other_user,test001", "MINE02")
+        _add_league("leagueC", "other_user", "NOTME1")
+        try:
+            resp = client.get("/leagues/details", headers=auth_headers)
+            assert resp.status_code == 200
+            data = resp.json()
+            assert {lg["league_id"] for lg in data} == {"leagueA", "leagueB"}
+            members_b = next(lg for lg in data if lg["league_id"] == "leagueB")["members"]
+            assert {m["user_id"] for m in members_b} == {"other_user", "test001"}
+        finally:
+            TEST_LEAGUES.clear()
 
 
 class TestJoinLeague:

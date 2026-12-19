@@ -33,20 +33,11 @@ export default function LiguesPage() {
     setLoading(true);
     setError("");
     try {
-      const items = await withRetry(() => leagues.mine(user.token));
-      // Un club en échec ne bloque plus l'affichage des autres
-      const results = await Promise.allSettled(
-        items.map((l) => withRetry(() => leagues.get(l.league_id, user.token)))
-      );
-      const details = results
-        .filter((r): r is PromiseFulfilledResult<LeagueResponse> => r.status === "fulfilled")
-        .map((r) => r.value);
+      // Un seul appel pour tous les clubs (au lieu d'un par club, ~1s chacun)
+      const details = await withRetry(() => leagues.mineDetails(user.token));
       setMyLeagues(details);
-      if (details.length < items.length) {
-        setError("Certains ski clubs n'ont pas pu être chargés, recharge la page.");
-      } else if (currentLeague && !items.some((l) => l.league_id === currentLeague.league_id)) {
-        // Désélection seulement si le club n'est vraiment plus dans la liste
-        // (pas juste parce que son détail a échoué à charger)
+      if (currentLeague && !details.some((l) => l.league_id === currentLeague.league_id)) {
+        // Le club sélectionné n'est plus dans mes clubs (quitté, supprimé…)
         selectLeague(null);
       }
     } catch {

@@ -272,6 +272,10 @@ export const leagues = {
   get: (league_id: string, token: string) =>
     request<LeagueResponse>(`/leagues/${league_id}`, { headers: authHeaders(token) }),
 
+  /** Toutes mes ligues avec leurs membres, en un seul appel. */
+  mineDetails: (token: string) =>
+    request<LeagueResponse[]>("/leagues/details", { headers: authHeaders(token) }),
+
   create: (name: string, token: string) =>
     request<LeagueResponse>("/leagues", {
       method: "POST",

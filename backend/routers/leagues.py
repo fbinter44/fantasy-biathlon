@@ -2,9 +2,10 @@
 Routes ligues.
 
 GET    /leagues            → mes ligues (authentifié)
+GET    /leagues/details    → mes ligues avec leurs membres, en un appel (authentifié)
 POST   /leagues            → créer une ligue
 POST   /leagues/join       → rejoindre via invite_code
-GET    /leagues/{id}       → détails d'une ligue
+GET    /leagues/{id}       → détails d'une ligue (membres uniquement)
 DELETE /leagues/{id}       → supprimer (owner uniquement)
 DELETE /leagues/{id}/leave → quitter
 """
@@ -80,6 +81,25 @@ def my_leagues(
     return result
 
 
+@router.get("/details", response_model=list[LeagueResponse])
+def my_leagues_details(
+    current_user: str = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+):
+    """Détail (membres, code d'invitation) de toutes mes ligues en un seul appel.
+    La page Mes Ski Clubs faisait 1 appel par ligue, lancés en parallèle : chacun
+    occupait sa propre connexion à la base, et en ouvrir plusieurs à la fois
+    coûtait ~1s. Ici : 2 requêtes SQL au total, quel que soit le nombre de ligues.
+    (Déclarée avant /{league_id} pour ne pas être capturée par elle.)"""
+    leagues = get_all_leagues(settings)
+    users = get_all_users(settings)
+    return [
+        _league_to_response(lg, users)
+        for lg in leagues
+        if current_user in parse_members(lg.get("members", ""))
+    ]
+
+
 @router.post("", response_model=LeagueResponse, status_code=status.HTTP_201_CREATED)
 def create_league_route(
     body: LeagueCreate,
@@ -132,9 +152,16 @@ def join_league(
 
 
 @router.get("/{league_id}", response_model=LeagueResponse)
-def get_league(league_id: str, settings: Settings = Depends(get_settings)):
+def get_league(
+    league_id: str,
+    current_user: str = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+):
     lg = get_league_by_id(league_id, settings)
-    if not lg:
+    # Réservé aux membres : la réponse contient la liste des membres et le code
+    # d'invitation (qui permet de rejoindre la ligue). Même 404 pour un
+    # non-membre que pour une ligue inexistante, pour ne pas révéler laquelle existe.
+    if not lg or current_user not in parse_members(lg.get("members", "")):
         raise HTTPException(status_code=404, detail="Ligue introuvable.")
     users = get_all_users(settings)
     return _league_to_response(lg, users)
