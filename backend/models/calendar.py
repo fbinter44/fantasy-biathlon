@@ -21,6 +21,9 @@ class RaceInfo(BaseModel):
     start_time: str          # ISO 8601 UTC
     is_past: bool
     status: RaceStatus
+    # Vainqueur (résultats provisoires ou officiels), pour afficher "bon prono /
+    # raté / pas de prono" sans déplier les résultats. None tant qu'il n'y en a pas.
+    winner_ibu_id: str | None = None
 
 
 class LiveRace(BaseModel):

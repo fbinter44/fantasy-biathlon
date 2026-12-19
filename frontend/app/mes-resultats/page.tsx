@@ -14,27 +14,31 @@ interface LeagueRank {
   league_id: string;
   name: string;
   rank: number;
-  total: number;
+  total: number;     // joueurs classés (ayant des pronos saison)
+  unranked: number;  // membres sans pronos saison
 }
 
 const EDGE_SIZE = 3;      // nb de joueurs affichés en haut / en bas
 const NEIGHBOR_SIZE = 1;  // nb de voisins affichés autour de mon rang
 
-function ScoreCard({
-  icon, label, value, category, highlight = false,
-}: { icon: string; label: string; value: number; category: ScoreCategory; highlight?: boolean }) {
-  const { icon: statusIcon, hint } = SCORE_HINTS[category];
-  return (
-    <div title={hint} className={`min-w-0 rounded-2xl border shadow-sm p-4 text-center cursor-help ${
-      highlight ? "bg-blue-50 border-blue-200" : "bg-white border-gray-200"
-    }`}>
-      <div className="text-2xl mb-1">{icon}</div>
-      <div className={`text-lg font-bold ${highlight ? "text-blue-700" : "text-gray-900"}`}>{value}</div>
-      <div className="text-xs text-gray-400">{label}</div>
-      <div className="text-[11px] text-gray-400 mt-0.5">{statusIcon} {category === "races" ? "acquis" : "projection"}</div>
-    </div>
-  );
+/** 1 → "1er", 2 → "2e"… */
+function ordinal(n: number): string {
+  return n === 1 ? "1er" : `${n}e`;
 }
+
+// Sous-totaux affichés sous le score total
+const SUB_SCORES: { key: "men_points" | "women_points" | "globe_points" | "race_points"; icon: string; label: string; category: ScoreCategory }[] = [
+  { key: "men_points",   icon: "🧔", label: "Hommes",  category: "men" },
+  { key: "women_points", icon: "👩", label: "Femmes",  category: "women" },
+  { key: "globe_points", icon: "🌍", label: "Globes",  category: "globes" },
+  { key: "race_points",  icon: "🎯", label: "Courses", category: "races" },
+];
+
+// Podium dans un ski club : médaille seulement (fonds teintés or/bronze trop proches)
+const MEDALS: Record<number, string> = { 1: "🥇", 2: "🥈", 3: "🥉" };
+
+const PILL_BUTTON =
+  "rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-sm font-medium text-gray-600 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900";
 
 type SortKey = "total_points" | "men_points" | "women_points" | "globe_points" | "race_points";
 
@@ -88,7 +92,10 @@ export default function MesResultatsPage() {
           const memberIds = new Set(lg.members.map((m) => m.user_id));
           const ranked = global.filter((p) => memberIds.has(p.user_id));
           const myIdx = ranked.findIndex((p) => p.user_id === user!.user_id);
-          return myIdx === -1 ? null : { league_id: lg.league_id, name: lg.name, rank: myIdx + 1, total: ranked.length };
+          return myIdx === -1 ? null : {
+            league_id: lg.league_id, name: lg.name, rank: myIdx + 1, total: ranked.length,
+            unranked: lg.members.length - ranked.length, // membres sans pronos saison, donc pas classés
+          };
         });
         setMyLeagueRanks(perLeague.filter((r): r is LeagueRank => r !== null));
       } finally {
@@ -153,57 +160,111 @@ export default function MesResultatsPage() {
       <main className="max-w-4xl mx-auto px-4 py-8">
         <h1 className="text-2xl font-bold text-gray-900 mb-6">📊 Mes Résultats</h1>
 
-        {/* Mon classement par ski club */}
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-6">
-          <h2 className="font-semibold text-gray-800 mb-4">🏔️ Mon classement par ski club</h2>
-          {myLeagueCount === 0 ? (
-            <p className="text-sm text-gray-400">Tu n&apos;es dans aucun ski club pour l&apos;instant.</p>
-          ) : !myGlobal ? (
-            <p className="text-sm text-gray-400">📝 Remplis tes pronos pour voir ton classement.</p>
-          ) : (
-            <div className="space-y-2">
-              {myLeagueRanks.map((lg) => (
-                <button
-                  key={lg.league_id}
-                  onClick={() => {
-                    // Entre dans ce ski club puis ouvre son classement
-                    selectLeague({ league_id: lg.league_id, name: lg.name });
-                    router.push("/ligue/classement");
-                  }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-gray-50 text-left hover:bg-blue-50 transition-colors group"
-                >
-                  <span className="text-sm text-gray-700 truncate min-w-0 group-hover:text-blue-700">{lg.name}</span>
-                  <span className="flex items-center gap-2 shrink-0">
-                    <span className="text-sm font-semibold text-blue-600">{lg.rank}e sur {lg.total}</span>
-                    <span className="text-gray-300 group-hover:text-blue-500" aria-hidden>›</span>
-                  </span>
-                </button>
+        {/* ── Mon score (en tête : c'est ce qu'on vient voir) ── */}
+        {myGlobal ? (
+          <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5 mb-6 shadow-sm">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div title={SCORE_HINTS.total.hint}>
+                <p className="text-xs font-medium uppercase tracking-wide text-blue-900/60">
+                  Mon score · Saison {selected.label}
+                </p>
+                <p className="text-4xl font-extrabold text-blue-700 leading-tight">
+                  {myGlobal.total_points} <span className="text-lg font-semibold">pts</span>
+                </p>
+                <p className="text-xs text-blue-900/60">{SCORE_HINTS.total.icon} projection</p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs font-medium uppercase tracking-wide text-blue-900/60">Classement général</p>
+                <p className="text-3xl font-bold text-gray-900 leading-tight">
+                  {ordinal(myGlobal.rank)} <span className="text-base font-medium text-gray-500">/ {globalRanking.length}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {SUB_SCORES.map((s) => (
+                <div key={s.key} title={SCORE_HINTS[s.category].hint} className="rounded-xl bg-white px-3 py-2 cursor-help">
+                  <p className="text-xs text-gray-500">{s.icon} {s.label}</p>
+                  <p className="text-lg font-bold text-gray-900">
+                    {myGlobal[s.key]}{" "}
+                    <span className="text-[11px] font-normal text-gray-400">
+                      {SCORE_HINTS[s.category].icon} {s.category === "races" ? "acquis" : "projection"}
+                    </span>
+                  </p>
+                </div>
               ))}
             </div>
-          )}
-        </div>
 
-        {/* Détail du score */}
-        {myGlobal && (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
-            <ScoreCard icon="🏆" label="Total" value={myGlobal.total_points} category="total" highlight />
-            <ScoreCard icon="🧔" label="Points Hommes" value={myGlobal.men_points} category="men" />
-            <ScoreCard icon="👩" label="Points Femmes" value={myGlobal.women_points} category="women" />
-            <ScoreCard icon="🌍" label="Points Globes" value={myGlobal.globe_points} category="globes" />
-            <ScoreCard icon="🎯" label="Points Courses" value={myGlobal.race_points} category="races" />
+            <ScoreExplainer className="mt-4 bg-white/70" />
+          </section>
+        ) : (
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 mb-6 text-sm text-gray-400">
+            {myLeagueCount === 0
+              ? "Tu n'es dans aucun ski club pour l'instant."
+              : "📝 Remplis tes pronos pour voir ton score et ton classement."}
           </div>
         )}
-        {myGlobal && <ScoreExplainer className="-mt-3 mb-6" />}
         <DataStatusBanner token={user?.token} season={selected.code} />
+
+        {/* ── Mes ski clubs : grille compacte, triée par rang ── */}
+        {myGlobal && myLeagueRanks.length > 0 && (
+          <section className="mb-6">
+            <h2 className="font-semibold text-gray-800 mb-3">🏔️ Mes ski clubs</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {[...myLeagueRanks]
+                .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name))
+                .map((lg) => {
+                  const medal = MEDALS[lg.rank];
+                  return (
+                    <button
+                      key={lg.league_id}
+                      onClick={() => {
+                        // Entre dans ce ski club puis ouvre son classement
+                        selectLeague({ league_id: lg.league_id, name: lg.name });
+                        router.push("/ligue/classement");
+                      }}
+                      className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left transition-all hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-md"
+                    >
+                      <span className="w-8 shrink-0 text-center text-2xl leading-none">
+                        {medal ?? <span className="text-sm font-bold text-gray-400">{ordinal(lg.rank)}</span>}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-gray-800">{lg.name}</span>
+                        <span className="block text-xs text-gray-500">
+                          {ordinal(lg.rank)} sur {lg.total}
+                          {lg.unranked > 0 && (
+                            <span className="text-gray-400"> · {lg.unranked} sans pronos</span>
+                          )}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+          </section>
+        )}
 
         {/* Classement général, indépendant des ski clubs */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-gray-800">🌍 Classement général</h2>
-            {myGlobal && (
-              <span className="text-sm font-semibold text-blue-600">
-                {myGlobal.rank}e sur {globalRanking.length}
-              </span>
+          {/* En-tête : titre + mon rang + bascule compact / complet */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <h2 className="font-semibold text-gray-800">🌍 Classement général</h2>
+              {myGlobal && (
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                  {ordinal(myGlobal.rank)} sur {globalRanking.length}
+                </span>
+              )}
+            </div>
+            {myGlobal && isTruncated && !showFullTable && (
+              <button onClick={() => setShowFullRanking(true)} className={PILL_BUTTON}>
+                Voir le classement complet
+              </button>
+            )}
+            {myGlobal && showFullTable && (
+              <button onClick={resetToCompact} className={PILL_BUTTON}>
+                Réduire
+              </button>
             )}
           </div>
 
@@ -212,73 +273,83 @@ export default function MesResultatsPage() {
           ) : !myGlobal ? (
             <p className="text-sm text-gray-400">📝 Remplis tes pronos pour voir ton classement.</p>
           ) : (
-          <>
           <div className="overflow-x-auto -mx-2">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm tabular-nums">
               <thead>
-                <tr className="text-left text-gray-400 border-b border-gray-100">
-                  <th className="py-2 px-2 font-medium">#</th>
-                  <th className="py-2 px-2 font-medium">Joueur</th>
-                  {COLUMNS.map((col) => (
-                    <th key={col.key} className="py-2 px-2 font-medium">
-                      <button
-                        onClick={() => toggleSort(col.key)}
-                        title={SCORE_HINTS[col.category].hint}
-                        className={`flex items-center gap-1 whitespace-nowrap hover:text-gray-700 transition-colors ${
-                          sortKey === col.key ? "text-blue-600 font-semibold" : ""
-                        }`}
+                {/* Bandeau d'étiquettes : fond gris clair arrondi, libellés en petites capitales */}
+                <tr className="text-[11px] uppercase tracking-wide text-gray-500">
+                  <th className="bg-gray-50 rounded-l-lg py-2.5 pl-3 pr-2 text-left font-semibold w-10">#</th>
+                  <th className="bg-gray-50 py-2.5 px-2 text-left font-semibold">Joueur</th>
+                  {COLUMNS.map((col, ci) => {
+                    const active = sortKey === col.key;
+                    return (
+                      <th
+                        key={col.key}
+                        className={`bg-gray-50 py-1.5 px-1 text-right font-semibold ${ci === COLUMNS.length - 1 ? "rounded-r-lg pr-2" : ""}`}
                       >
-                        <span className="border-b border-dotted border-gray-400">{col.label}</span>
-                        <span className="text-xs">{SCORE_HINTS[col.category].icon}</span>
-                        {sortKey === col.key && <span>{sortDir === "desc" ? "▼" : "▲"}</span>}
-                      </button>
-                    </th>
-                  ))}
+                        <button
+                          onClick={() => toggleSort(col.key)}
+                          title={SCORE_HINTS[col.category].hint}
+                          className={`ml-auto inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 uppercase tracking-wide transition-colors ${
+                            active ? "bg-blue-600 text-white shadow-sm" : "hover:bg-gray-200/70 hover:text-gray-700"
+                          }`}
+                        >
+                          <span className={active ? "" : "opacity-70"}>{SCORE_HINTS[col.category].icon}</span>
+                          {col.label}
+                          {active && <span className="text-[9px]">{sortDir === "desc" ? "▼" : "▲"}</span>}
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
-                {rows.map((row, i) =>
-                  row === "gap" ? (
-                    <tr key={`gap-${i}`}>
-                      <td className="py-2 px-2 text-center text-gray-400">···</td>
-                      <td className="py-2 px-2 text-center text-gray-400">···</td>
+              <tbody>
+                {rows.map((row, i) => {
+                  if (row === "gap") {
+                    return (
+                      <tr key={`gap-${i}`} className="border-t border-gray-100">
+                        <td className="py-1.5 px-2 text-center text-gray-300">···</td>
+                        <td className="py-1.5 px-2 text-center text-gray-300">···</td>
+                        {COLUMNS.map((col) => (
+                          <td key={col.key} className="py-1.5 px-2 text-right text-gray-300">···</td>
+                        ))}
+                      </tr>
+                    );
+                  }
+                  const isMe = row.user_id === user?.user_id;
+                  const displayRank = showFullTable ? i + 1 : row.rank;
+                  // Médailles seulement dans l'ordre "Total" (le vrai classement)
+                  const medal = isDefaultSort ? MEDALS[row.rank] : undefined;
+                  return (
+                    <tr
+                      key={row.user_id}
+                      className={`border-t border-gray-100 transition-colors ${
+                        isMe ? "bg-blue-50 shadow-[inset_3px_0_0_var(--color-blue-500)]" : "hover:bg-gray-50"
+                      }`}
+                    >
+                      <td className="py-2 pl-3 pr-2 text-gray-400">
+                        {medal ? <span className="text-base leading-none">{medal}</span> : displayRank}
+                      </td>
+                      <td className={`py-2 px-2 ${isMe ? "font-semibold text-blue-800" : "text-gray-700"}`}>
+                        {row.username}
+                        {isMe && <span className="ml-1.5 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white align-middle">toi</span>}
+                      </td>
                       {COLUMNS.map((col) => (
-                        <td key={col.key} className="py-2 px-2 text-center text-gray-400">···</td>
+                        <td
+                          key={col.key}
+                          className={`py-2 px-2 text-right ${
+                            col.key === "total_points" ? "font-bold text-gray-900" : "text-gray-600"
+                          } ${sortKey === col.key && col.key !== "total_points" ? "font-semibold text-gray-900" : ""}`}
+                        >
+                          {row[col.key]}
+                        </td>
                       ))}
                     </tr>
-                  ) : (
-                    <tr key={row.user_id} className={row.user_id === user?.user_id ? "bg-blue-50" : ""}>
-                      <td className="py-2 px-2 text-gray-400">{showFullTable ? i + 1 : row.rank}</td>
-                      <td className="py-2 px-2 text-gray-700">{row.username}</td>
-                      <td className="py-2 px-2 font-medium text-gray-900">{row.total_points}</td>
-                      <td className="py-2 px-2 text-gray-600">{row.men_points}</td>
-                      <td className="py-2 px-2 text-gray-600">{row.women_points}</td>
-                      <td className="py-2 px-2 text-gray-600">{row.globe_points}</td>
-                      <td className="py-2 px-2 text-gray-600">{row.race_points}</td>
-                    </tr>
-                  )
-                )}
+                  );
+                })}
               </tbody>
             </table>
           </div>
-
-          {isTruncated && !showFullTable && (
-            <button
-              onClick={() => setShowFullRanking(true)}
-              className="mt-4 text-sm text-blue-600 hover:text-blue-800 font-medium"
-            >
-              Voir le classement complet →
-            </button>
-          )}
-          {showFullTable && (
-            <button
-              onClick={resetToCompact}
-              className="mt-4 text-sm text-gray-400 hover:text-gray-600"
-            >
-              Réduire
-            </button>
-          )}
-          </>
           )}
         </div>
       </main>

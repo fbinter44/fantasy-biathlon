@@ -475,6 +475,7 @@ export interface RaceInfo {
   start_time: string;   // ISO 8601
   is_past: boolean;
   status: RaceStatus;
+  winner_ibu_id: string | null; // résultats provisoires ou officiels publiés, sinon null
 }
 
 export interface LiveRace {

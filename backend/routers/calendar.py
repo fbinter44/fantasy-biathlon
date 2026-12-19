@@ -76,6 +76,7 @@ def get_calendar(
             discipline_key = DISCIPLINE_MAP.get(ep.discipline, ep.discipline)
             discipline_display = DISCIPLINE_DISPLAY.get(ep.discipline, ep.discipline)
 
+            status = ep.status(now)
             races.append(RaceInfo(
                 race_id=ep.race_id,
                 short_desc=ep.short_desc,
@@ -84,7 +85,8 @@ def get_calendar(
                 gender=gender,
                 start_time=ep.start_time.isoformat(),
                 is_past=ep.start_time <= now,
-                status=ep.status(now),
+                status=status,
+                winner_ibu_id=_winner_ibu_id(ep) if status in ("provisoire", "terminee") else None,
             ))
 
         # Tri chronologique

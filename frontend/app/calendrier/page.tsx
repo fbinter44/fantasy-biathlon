@@ -67,7 +67,8 @@ function ResultsTable({
     return <p className="text-sm text-gray-400 py-3 text-center">Aucun résultat disponible.</p>;
 
   const winner = results.find((r) => String(r.rank) === "1")?.ibu_id;
-  const correct = predictedIbuId && predictedIbuId === winner;
+  const correct = !!predictedIbuId && predictedIbuId === winner;
+  const myPick = predictedIbuId ? results.find((r) => r.ibu_id === predictedIbuId) : undefined;
 
   return (
     <div className="overflow-x-auto mt-1">
@@ -76,11 +77,22 @@ function ResultsTable({
           ⏳ <strong>Résultats provisoires</strong> : ils peuvent encore changer (réclamations, jury) jusqu&apos;à leur homologation officielle par l&apos;IBU.
         </p>
       )}
-      {predictedIbuId && (
-        <p className={`text-xs mb-2 ${correct ? "text-green-600 font-medium" : "text-gray-400"}`}>
-          {correct
-            ? `✅ Bon pronostic ! +10 pts${provisional ? " (provisoire)" : ""}`
-            : "❌ Ton pronostic n'était pas le vainqueur"}
+
+      {/* Bilan de mon prono, en une ligne */}
+      {!predictedIbuId ? (
+        <p className="text-xs mb-2 px-3 py-2 rounded-lg border border-dashed border-gray-200 text-gray-400">
+          Tu n&apos;avais pas fait de prono pour cette course.
+        </p>
+      ) : correct ? (
+        <p className="text-sm mb-2 px-3 py-2 rounded-lg bg-green-50 border border-green-200 text-green-800 font-medium">
+          🎉 Bon prono ! <span className="font-bold">+10 pts</span>{provisional && " (provisoire)"}
+        </p>
+      ) : (
+        <p className="text-sm mb-2 px-3 py-2 rounded-lg bg-gray-50 border border-gray-200 text-gray-600">
+          🎯 Ton prono :{" "}
+          <span className="font-semibold text-gray-800">{myPick?.name ?? "hors classement"}</span>
+          {myPick && <> · {myPick.rank}e</>}
+          <span className="text-gray-400"> · 0 pt</span>
         </p>
       )}
       <table className="w-full text-sm">
@@ -125,6 +137,21 @@ function ResultsTable({
       </table>
     </div>
   );
+}
+
+// ── Bilan du prono sur la ligne repliée ───────────────────
+
+/** Pastille "+10 pts" / "Raté" / "Pas de prono", dès que le vainqueur est connu. */
+function PronoOutcome({ race, predictedIbuId }: { race: RaceInfo; predictedIbuId: string }) {
+  if (!race.winner_ibu_id) return null;
+  const base = "text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap";
+  if (!predictedIbuId) {
+    return <span className={`${base} border border-dashed border-gray-200 text-gray-400`}>Pas de prono</span>;
+  }
+  if (predictedIbuId === race.winner_ibu_id) {
+    return <span className={`${base} bg-green-100 text-green-700`}>🎉 +10 pts</span>;
+  }
+  return <span className={`${base} bg-gray-100 text-gray-500`}>Raté</span>;
 }
 
 // ── Composant ligne de course ─────────────────────────────
@@ -185,8 +212,9 @@ function RaceRow({
           </span>
         </div>
 
-        {/* Bouton résultats */}
+        {/* Bilan du prono (visible sans déplier) + bouton résultats */}
         <div className="ml-auto shrink-0 flex items-center gap-2">
+          <PronoOutcome race={race} predictedIbuId={predictedIbuId} />
           {race.status === "en_cours" && <RaceStatusBadge status="en_cours" />}
           {race.status === "en_cours" ? null : race.is_past ? (
             <button
@@ -318,13 +346,14 @@ export default function CalendrierPage() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex items-center justify-between gap-3 mb-1">
         <h1 className="text-2xl font-bold text-gray-900">📅 Calendrier & Résultats</h1>
+        {/* Même style que "📅 Résultats" sur Pronos Course (les deux pages se renvoient l'une à l'autre) */}
         <Link
           href="/pronostics/course"
-          className="text-sm text-blue-600 hover:text-blue-800 font-medium transition-colors"
+          className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1 text-sm font-medium text-gray-600 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
         >
-          🎯 Mes pronos →
+          🎯 Pronos Course
         </Link>
       </div>
       <p className="text-sm text-gray-500 mb-6">
