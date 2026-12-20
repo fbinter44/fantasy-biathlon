@@ -72,3 +72,8 @@ class RaceResult(BaseModel):
     nation: str
     flag: str
     points: float
+    # Formats IBU, None si non communiqués
+    total_time: str | None = None      # "32:15.3"
+    behind: str | None = None          # "+10.7" ("0.0" pour le vainqueur)
+    shootings: str | None = None       # fautes par tir : "0+0+1+0"
+    shooting_total: str | None = None  # total des fautes : "1"

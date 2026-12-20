@@ -62,8 +62,10 @@ export default function EvolutionPage() {
   });
 
   if (loading) return (
-    <div className="flex justify-center items-center min-h-[60vh] text-gray-400">
-      Calcul de l&apos;évolution... (peut prendre quelques secondes)
+    <div className="max-w-5xl mx-auto px-4 py-8 space-y-4" role="status" aria-label="Chargement de l'évolution">
+      <div className="h-24 bg-gray-100 rounded-2xl animate-pulse" />
+      <div className="h-80 bg-gray-100 rounded-2xl animate-pulse" />
+      <div className="h-40 bg-gray-100 rounded-2xl animate-pulse" />
     </div>
   );
 

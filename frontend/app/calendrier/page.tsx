@@ -54,6 +54,21 @@ function formatDateRange(start: string, end: string): string {
 
 // ── Composant résultats ───────────────────────────────────
 
+/** Fautes au tir : total (vert si sans-faute) puis détail par passage. */
+function Shooting({ result }: { result: RaceResult }) {
+  if (!result.shootings) return <span className="text-gray-300">–</span>;
+  return (
+    <span className="whitespace-nowrap tabular-nums">
+      {result.shooting_total && (
+        <span className={`font-semibold ${result.shooting_total === "0" ? "text-green-600" : "text-gray-700"}`}>
+          {result.shooting_total}
+        </span>
+      )}
+      <span className="ml-1.5 text-xs text-gray-400">({result.shootings})</span>
+    </span>
+  );
+}
+
 function ResultsTable({
   results,
   predictedIbuId,
@@ -100,7 +115,9 @@ function ResultsTable({
           <tr className="text-xs text-gray-400 border-b border-gray-100">
             <th className="text-right pr-3 py-2 font-medium w-10">Rang</th>
             <th className="text-left py-2 font-medium">Athlète</th>
-            <th className="text-right pl-3 py-2 font-medium w-16">Points</th>
+            <th className="hidden sm:table-cell text-left pl-3 py-2 font-medium" title="Total des fautes (fautes à chaque tir)">Tir</th>
+            <th className="text-right pl-3 py-2 font-medium" title="Temps du vainqueur, puis écart avec lui">Écart</th>
+            <th className="text-right pl-3 py-2 font-medium sm:w-16">Points</th>
           </tr>
         </thead>
         <tbody>
@@ -124,8 +141,20 @@ function ResultsTable({
                     <span className={isPredicted ? "font-semibold text-yellow-800" : "text-gray-800"}>
                       {r.name}
                     </span>
-                    {isPredicted && <span className="text-xs text-yellow-600">★ ton pronostic</span>}
+                    {isPredicted && (
+                      <span className="text-xs text-yellow-600 whitespace-nowrap">
+                        ★<span className="hidden sm:inline"> ton pronostic</span>
+                      </span>
+                    )}
                   </span>
+                  {/* Mobile : le tir passe sous le nom, faute de place pour une colonne */}
+                  {r.shootings && (
+                    <span className="sm:hidden block text-xs text-gray-400">Tir : <Shooting result={r} /></span>
+                  )}
+                </td>
+                <td className="hidden sm:table-cell pl-3 py-1.5"><Shooting result={r} /></td>
+                <td className="text-right pl-3 py-1.5 whitespace-nowrap tabular-nums text-gray-600">
+                  {(String(r.rank) === "1" ? r.total_time : r.behind) ?? "–"}
                 </td>
                 <td className="text-right pl-3 py-1.5 font-medium text-gray-700">
                   {r.points > 0 ? r.points : "–"}

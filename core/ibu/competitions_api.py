@@ -17,6 +17,8 @@ from utils.biathlon_data import RELAY_IDS, NB_VENUES_BY_SEASON, DISCIPLINE_MAP, 
 # ---------------------------------------------------------
 
 RESULT_COLUMNS = ["rank", "name", "ibu_id", "nation", "points"]
+# Temps et tir — absents des caches écrits avant leur ajout (voir load_details)
+DETAIL_COLUMNS = ["total_time", "behind", "shootings", "shooting_total"]
 
 
 class Epreuve:
@@ -150,8 +152,12 @@ class Epreuve:
                 "ibu_id": [r["IBUId"] for r in rows],
                 "nation": [r["Nat"] for r in rows],
                 "points": [r["WC"] for r in rows],
+                "total_time": [r.get("TotalTime") for r in rows],
+                "behind": [r.get("Behind") for r in rows],
+                "shootings": [r.get("Shootings") for r in rows],
+                "shooting_total": [r.get("ShootingTotal") for r in rows],
             },
-            columns=RESULT_COLUMNS,
+            columns=RESULT_COLUMNS + DETAIL_COLUMNS,
         )
         self.results = df
         self.cache_timestamp = datetime.now(timezone.utc)
@@ -175,6 +181,14 @@ class Epreuve:
             state["results_version"] += 1
             json.dump(state, open(state_file, "w"))
 
+
+    def load_details(self):
+        """Résultats avec temps et tir. Un cache écrit avant l'ajout de ces
+        colonnes est rechargé une fois, course par course à l'ouverture (et non
+        dans load_results, qui relancerait un appel IBU par course de la saison)."""
+        self.load_results()
+        if self.has_results() and any(c not in self.results.columns for c in DETAIL_COLUMNS):
+            self.load_results(force_refresh=True)
 
     def top40(self):
             """Retourne le top 40."""

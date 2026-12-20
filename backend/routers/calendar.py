@@ -47,6 +47,11 @@ def _winner_ibu_id(ep) -> str | None:
     return str(w_row.iloc[0]["ibu_id"]) if not w_row.empty else None
 
 
+def _text(value) -> str | None:
+    """Texte IBU, ou None si absent (None, NaN pandas, chaîne vide)."""
+    return value if isinstance(value, str) and value else None
+
+
 def _build_client(settings: Settings, season: str | None = None) -> IBUClient:
     return IBUClient(season_code=season or settings.ibu_season_code)
 
@@ -202,13 +207,15 @@ def get_race_results(
     if target.start_time > now:
         raise HTTPException(status_code=400, detail="Cette course n'a pas encore eu lieu.")
 
-    target.load_results()
+    target.load_details()
 
     if target.results is None or target.results.empty:
         return []
 
     limit = TOP_LIMIT.get(target.discipline, DEFAULT_TOP)
-    df = target.results.head(limit)
+    # Abandons / non-partants : pas de rang, donc hors classement
+    ranked = target.results[target.results["rank"].astype(str).str.isdigit()]
+    df = ranked.head(limit)
 
     results = []
     for _, row in df.iterrows():
@@ -220,6 +227,10 @@ def get_race_results(
             nation=nation,
             flag=FLAGS.get(nation, "🏳️"),
             points=float(row.get("points", 0) or 0),
+            total_time=_text(row.get("total_time")),
+            behind=_text(row.get("behind")),
+            shootings=_text(row.get("shootings")),
+            shooting_total=_text(row.get("shooting_total")),
         ))
 
     return results

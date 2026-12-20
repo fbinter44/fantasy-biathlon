@@ -520,6 +520,11 @@ export interface RaceResult {
   nation: string;
   flag: string;
   points: number;
+  // Formats IBU, absents si non communiqués
+  total_time?: string | null;     // "32:15.3"
+  behind?: string | null;         // "+10.7" ("0.0" pour le vainqueur)
+  shootings?: string | null;      // fautes par tir : "0+0+1+0"
+  shooting_total?: string | null; // total des fautes : "1"
 }
 
 export const calendar = {

@@ -433,8 +433,10 @@ export default function EvolutionView({ token, myUserId, season, leagueId, viewp
   const evolution = useMemo(() => (state?.key === key ? state.data : null), [state, key]);
 
   if (state?.key !== key) return (
-    <div className="flex justify-center items-center min-h-[40vh] text-gray-400">
-      Calcul de l&apos;évolution… (peut prendre quelques secondes)
+    <div className="space-y-4" role="status" aria-label="Chargement de l'évolution">
+      <div className="h-24 bg-gray-100 rounded-2xl animate-pulse" />
+      <div className="h-80 bg-gray-100 rounded-2xl animate-pulse" />
+      <div className="h-40 bg-gray-100 rounded-2xl animate-pulse" />
     </div>
   );
   if (!evolution) return (
