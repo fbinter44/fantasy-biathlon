@@ -63,7 +63,9 @@ class IBUCurrentStandingsAPI:
     def should_refresh_cache(self, gender, discipline, cached: dict | None) -> bool:
         """Classement en retard sur les résultats → nouvel appel toutes les
         LIVE_REFRESH_MINUTES, pendant STANDINGS_WINDOW_HOURS après la dernière
-        course (au-delà, on arrête de retenter)."""
+        course. Au-delà, une seule tentative : sans elle, un cache que
+        personne n'a consulté pendant la fenêtre resterait figé jusqu'à la
+        course suivante."""
         if cached is None:
             return True
         if not self.is_outdated(gender, discipline, cached):
@@ -72,9 +74,12 @@ class IBUCurrentStandingsAPI:
             return True  # ancienne règle déjà évaluée dans is_outdated
         now = datetime.now(timezone.utc)
         last_race_end = self.client.get_last_race_end()
-        if last_race_end is None or now >= last_race_end + timedelta(hours=STANDINGS_WINDOW_HOURS):
+        if last_race_end is None:
             return False
         ts = cached.get("timestamp")
+        window_end = last_race_end + timedelta(hours=STANDINGS_WINDOW_HOURS)
+        if now >= window_end:
+            return ts is None or ts < window_end
         return ts is None or now >= ts + timedelta(minutes=LIVE_REFRESH_MINUTES)
 
     def get_results(self, gender, discipline, top=10, force_refresh=False):

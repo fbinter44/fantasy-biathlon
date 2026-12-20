@@ -1,15 +1,17 @@
 "use client";
 
 import { useState, useEffect, Suspense } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import {
-  pronostics, leagues, athletes, racePronostics,
+  pronostics, leagues, athletes, racePronostics, standings,
   PronosticsResponse, AthleteResponse, LeagueRacePronosticsResponse, LeagueRacePronostics,
-  LeagueVenuePronostics, LeagueRaceStatus,
+  LeagueVenuePronostics, LeagueRaceStatus, LeagueMember, StandingsResponse,
 } from "@/lib/api";
 import { useSeason } from "@/context/SeasonContext";
 import { getPronosDeadline } from "@/lib/season";
+import { realTop10, ordinal } from "@/lib/seasonPicks";
 import SeasonGuard from "@/components/SeasonGuard";
 import Flag from "@/components/Flag";
 import RaceStatusBadge from "@/components/RaceStatusBadge";
@@ -35,24 +37,43 @@ const RANK_STYLES = [
   { bg: "bg-yellow-400", text: "text-yellow-900", label: "1er" },
   { bg: "bg-gray-300",   text: "text-gray-700",   label: "2e"  },
   { bg: "bg-amber-600",  text: "text-amber-50",   label: "3e"  },
-  { bg: "bg-gray-100",   text: "text-gray-500",   label: "4e"  },
-  { bg: "bg-gray-100",   text: "text-gray-500",   label: "5e"  },
+  { bg: "bg-white",      text: "text-gray-600",   label: "4e"  },
+  { bg: "bg-white",      text: "text-gray-600",   label: "5e"  },
 ];
 
 const GLOBE_COLS = [
-  { icon: "⚡", label: "Sprint"     },
-  { icon: "🎿", label: "Poursuite"  },
-  { icon: "🎯", label: "Individuel" },
-  { icon: "🏁", label: "Mass Start" },
+  { icon: "⚡", label: "Sprint",     discipline: "sprint"     },
+  { icon: "🎿", label: "Poursuite",  discipline: "pursuit"    },
+  { icon: "🎯", label: "Individuel", discipline: "individual" },
+  { icon: "🏁", label: "Mass Start", discipline: "mass_start" },
 ];
 
-function AthleteCell({ ibuId, map }: { ibuId: string; map: Record<string, AthleteResponse> }) {
-  const a = map[ibuId];
-  if (!a) return <span className="text-gray-300">—</span>;
+type Hit = "exact" | "top10" | null;
+
+const HIT_STYLES: Record<"exact" | "top10", string> = {
+  exact: "text-green-600",
+  top10: "text-sky-600",
+};
+
+/** Athlète pronostiqué : nom en gras, prénom dessous. `realRank` rappelle
+ * la vraie place au classement, dans la couleur de `hit`. */
+function AthleteCell({ ibuId, map, hit = null, realRank }: {
+  ibuId: string | undefined; map: Record<string, AthleteResponse>; hit?: Hit; realRank?: number;
+}) {
+  const a = ibuId ? map[ibuId] : undefined;
+  if (!a) return <span className="px-2 text-gray-300">—</span>;
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex items-center gap-2 px-2 py-1">
       <Flag nation={a.nation} />
-      {a.family_name} {a.given_name}
+      <span className="whitespace-nowrap leading-tight">
+        <span className="block font-semibold text-gray-900">{a.family_name}</span>
+        <span className="block text-xs text-gray-500">{a.given_name}</span>
+      </span>
+      {hit && realRank && (
+        <span title="Place réelle au classement" className={`ml-1 text-sm font-bold ${HIT_STYLES[hit]}`}>
+          {ordinal(realRank)}
+        </span>
+      )}
     </span>
   );
 }
@@ -81,15 +102,85 @@ function formatDateRange(start: string, end: string): string {
   return `${s.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} – ${e.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
 }
 
+/** Mon résultat sur la ligne de la course, en toutes lettres (mêmes libellés
+ * que dans Calendrier & Résultats). */
+function MyOutcome({ result, provisional }: { result: "correct" | "wrong" | "none"; provisional: boolean }) {
+  const { label, style } = {
+    correct: { label: "🎉 +10 pts",    style: "bg-green-100 text-green-800 border-green-200" },
+    wrong:   { label: "Prono raté",   style: "bg-gray-100 text-gray-600 border-gray-200" },
+    none:    { label: "Pas de prono", style: "border-dashed border-gray-300 text-gray-400" },
+  }[result];
+  return (
+    <span
+      title={provisional ? "Résultat provisoire, confirmé à l'homologation" : undefined}
+      className={`shrink-0 whitespace-nowrap leading-none text-xs font-medium px-2 py-1 rounded-full border ${style}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** Encadré « 10/11 ont pronostiqué », commun aux vues Saison et Courses. */
+function Participation({ nbPicks, nbMembers }: { nbPicks: number; nbMembers: number }) {
+  const participation = nbMembers > 0 ? Math.min(100, (nbPicks / nbMembers) * 100) : 0;
+  return (
+    <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-blue-900">
+      <p className="flex flex-wrap items-baseline gap-x-1.5">
+        <span aria-hidden>👥</span>
+        <span className="text-2xl font-bold leading-none tabular-nums">
+          {nbPicks}<span className="text-base font-semibold text-blue-900/60">/{nbMembers}</span>
+        </span>
+        <span className="text-sm font-medium">{nbPicks > 1 ? "ont" : "a"} pronostiqué</span>
+      </p>
+      <div className="mt-2.5 h-1.5 rounded-full bg-blue-200 overflow-hidden">
+        <div className="h-full rounded-full bg-blue-500" style={{ width: `${participation}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Bilan du club en tête d'une course dépliée : bons pronos (dès que le
+ * vainqueur est connu) et participation. */
+function RaceSummary({ race, nbCorrect, nbMembers }: { race: LeagueRacePronostics; nbCorrect: number; nbMembers: number }) {
+  const provisional = race.status === "provisoire";
+  return (
+    <div className="grid grid-cols-2 gap-2 mb-2">
+      {race.winner_ibu_id ? (
+        <div className={`rounded-xl border px-3 py-2.5 ${nbCorrect > 0 ? "bg-green-100 border-green-200 text-green-900" : "bg-gray-100 border-gray-200 text-gray-600"}`}>
+          <p className="flex flex-wrap items-baseline gap-x-1.5">
+            <span aria-hidden>🎯</span>
+            <span className="text-2xl font-bold leading-none tabular-nums">{nbCorrect}</span>
+            <span className="text-sm font-medium">bon{nbCorrect > 1 ? "s" : ""} prono{nbCorrect > 1 ? "s" : ""}</span>
+          </p>
+          <p className="mt-1.5 text-xs opacity-80">
+            {nbCorrect > 0 ? "+10 pts chacun" : "Personne n'a trouvé"}{provisional ? " (provisoire)" : ""}
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 flex items-center text-sm text-gray-600">
+          {race.status === "en_cours" ? "🔴 Course en direct, résultats dès l'arrivée" : "⏳ Résultats pas encore disponibles"}
+        </div>
+      )}
+      <Participation nbPicks={race.picks.length} nbMembers={nbMembers} />
+    </div>
+  );
+}
+
 function RaceRow({
-  race, nbMembers, myUserId, defaultOpen,
-}: { race: LeagueRacePronostics; nbMembers: number; myUserId?: string; defaultOpen: boolean }) {
+  race, nbMembers, myUserId, defaultOpen, athMap,
+}: { race: LeagueRacePronostics; nbMembers: number; myUserId?: string; defaultOpen: boolean; athMap: Record<string, AthleteResponse> }) {
   const [open, setOpen] = useState(defaultOpen);
   const start = new Date(race.start_time);
   const date = start.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
   const time = start.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   const provisional = race.status === "provisoire";
   const nbCorrect = race.winner_ibu_id ? race.picks.filter((p) => p.ibu_id === race.winner_ibu_id).length : 0;
+  const myPick = race.picks.find((p) => p.user_id === myUserId);
+  const myResult = !myPick ? "none" : myPick.ibu_id === race.winner_ibu_id ? "correct" : "wrong";
+  const winnerNation = race.winner_ibu_id ? athMap[race.winner_ibu_id]?.nation : undefined;
+  // Invitation explicite à déplier, dès que les pronos du club sont visibles
+  const toggleLabel = race.status === "a_venir" || race.picks.length === 0 ? null
+    : open ? "Masquer les pronos" : "Voir les pronos";
   // Moi en premier, puis ordre alphabétique
   const picks = [...race.picks].sort((a, b) =>
     a.user_id === myUserId ? -1 : b.user_id === myUserId ? 1 : a.username.localeCompare(b.username)
@@ -102,11 +193,36 @@ function RaceRow({
           <span className="text-xs text-gray-500">{date}</span>
           <span className="text-xs text-gray-300 font-mono">{time}</span>
         </span>
-        <span className="text-sm font-medium text-gray-800 min-w-0 truncate">
-          {race.discipline_display} {GENDER_LABEL[race.gender] ?? race.gender}
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-gray-800 truncate">
+            {race.discipline_display} {GENDER_LABEL[race.gender] ?? race.gender}
+          </span>
+          {race.winner_ibu_id && (
+            <span className="flex items-center gap-1.5 mt-0.5 text-sm text-gray-600">
+              <span role="img" aria-label="Vainqueur">🏆</span>
+              {winnerNation && <Flag nation={winnerNation} />}
+              <span className="truncate">{race.winner_name ?? race.winner_ibu_id}</span>
+            </span>
+          )}
         </span>
-        <RaceStatusBadge status={race.status} className="ml-auto" />
-        <Chevron open={open} />
+        <span className="shrink-0 flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+          {race.status === "terminee" ? (
+            // Sans le ✅ du badge commun, qu'on confondrait avec un bon prono
+            <span title="Résultats officiels." className="whitespace-nowrap leading-none text-xs font-medium px-2 py-1 rounded-full bg-gray-100 text-gray-500">
+              Terminée
+            </span>
+          ) : (
+            <RaceStatusBadge status={race.status} />
+          )}
+          {race.winner_ibu_id && <MyOutcome result={myResult} provisional={provisional} />}
+        </span>
+        {toggleLabel && (
+          <span className="hidden sm:block w-36 shrink-0 text-center text-xs font-medium px-3 py-1.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700">
+            {toggleLabel}
+          </span>
+        )}
+        {/* Ordinateur : la pastille suffit ; chevron seulement sur mobile, ou sans pastille */}
+        <span className={toggleLabel ? "sm:hidden" : ""}><Chevron open={open} /></span>
       </button>
 
       {open && (
@@ -114,19 +230,9 @@ function RaceRow({
           {race.status === "a_venir" ? (
             <p className="text-sm text-gray-400 px-1">🔒 Les pronos du ski club seront visibles au départ de la course.</p>
           ) : (
+            <>
+            <RaceSummary race={race} nbCorrect={nbCorrect} nbMembers={nbMembers} />
             <div className="rounded-xl border border-gray-100 overflow-hidden">
-              <p className="px-4 py-2 bg-gray-50 text-xs">
-                {race.winner_name ? (
-                  <span className="text-gray-600">
-                    🏆 Vainqueur{provisional ? " provisoire" : ""} : <strong>{race.winner_name}</strong> · {nbCorrect} bon{nbCorrect > 1 ? "s" : ""} prono{nbCorrect > 1 ? "s" : ""}
-                  </span>
-                ) : (
-                  <span className="text-gray-400">
-                    {race.status === "en_cours" ? "🔴 Course en direct — résultats dès l'arrivée" : "⏳ Résultats pas encore disponibles"}
-                  </span>
-                )}
-                <span className="text-gray-400"> · {race.picks.length}/{nbMembers} membres ont pronostiqué</span>
-              </p>
               {picks.length === 0 ? (
                 <p className="px-4 py-2.5 text-sm text-gray-400">Aucun membre n&apos;a pronostiqué cette course.</p>
               ) : (
@@ -158,6 +264,7 @@ function RaceRow({
                 </ul>
               )}
             </div>
+            </>
           )}
         </div>
       )}
@@ -166,8 +273,9 @@ function RaceRow({
 }
 
 function VenueSection({
-  venue, nbMembers, myUserId, defaultOpen, focusRaceId,
+  venue, nbMembers, myUserId, defaultOpen, focusRaceId, athMap,
 }: {
+  athMap: Record<string, AthleteResponse>;
   venue: LeagueVenuePronostics; nbMembers: number; myUserId?: string; defaultOpen: boolean; focusRaceId: string | null;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -183,7 +291,7 @@ function VenueSection({
           <span className="block font-semibold text-gray-900 truncate">📍 {venue.location}</span>
           <span className="block text-xs text-gray-500">{formatDateRange(venue.start_date, venue.end_date)} · {venue.races.length} course{venue.races.length > 1 ? "s" : ""}</span>
         </span>
-        <RaceStatusBadge status={status} className="ml-auto" />
+        <RaceStatusBadge status={status} label={status === "terminee" ? "✅ Terminé" : undefined} className="ml-auto" />
         <Chevron open={open} />
       </button>
       {open && (
@@ -194,6 +302,7 @@ function VenueSection({
               race={race}
               nbMembers={nbMembers}
               myUserId={myUserId}
+              athMap={athMap}
               defaultOpen={race.status === "en_cours" || race.status === "provisoire" || race.race_id === focusRaceId}
             />
           ))}
@@ -227,10 +336,14 @@ export default function PronosSkiClubPage() {
 
 function PronosSkiClubContent() {
   const { user, loading: authLoading, currentLeague } = useAuth();
-  const { selected } = useSeason();
+  const { selected, defaultSeason } = useSeason();
   const router = useRouter();
 
   const [data, setData] = useState<PronosticsResponse[]>([]);
+  // Tous les membres du club, y compris ceux qui n'ont pas fait de pronos
+  const [members, setMembers] = useState<LeagueMember[]>([]);
+  // Classements IBU réels, pour comparer les pronos saison
+  const [real, setReal] = useState<{ season: string; men: StandingsResponse; women: StandingsResponse } | null>(null);
   const [athMap, setAthMap] = useState<Record<string, AthleteResponse>>({});
   // ?vue=courses → ouverture directe sur l'onglet Courses (lien de la bottom
   // sheet "En direct")
@@ -266,6 +379,7 @@ function PronosSkiClubContent() {
           const league = await leagues.get(currentLeague.league_id, user!.token);
           const memberIds = new Set(league.members.map((m) => m.user_id));
           setData(all.filter((p) => memberIds.has(p.user_id)));
+          setMembers(league.members);
         } else {
           setData(all);
         }
@@ -276,6 +390,17 @@ function PronosSkiClubContent() {
     load();
   }, [user, authLoading, currentLeague, router, selected.code]);
 
+  // À part du chargement principal : si l'IBU ne répond pas, le tableau
+  // s'affiche quand même, simplement sans couleurs.
+  useEffect(() => {
+    if (view !== "saison" || real?.season === selected.code) return;
+    let cancelled = false;
+    Promise.all([standings.get("Men", selected.code), standings.get("Women", selected.code)])
+      .then(([men, women]) => { if (!cancelled) setReal({ season: selected.code, men, women }); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [view, selected.code, real?.season]);
+
   // Trier : moi en premier
   const sorted = [...data].sort((a, b) =>
     a.user_id === user?.user_id ? -1 : b.user_id === user?.user_id ? 1 : 0
@@ -283,6 +408,29 @@ function PronosSkiClubContent() {
 
   const deadline = getPronosDeadline(selected.code);
   const deadlinePassed = deadline !== null && new Date() > deadline;
+
+  // Colonne "Joueur" fixe quand le tableau défile horizontalement (mobile)
+  const stickyCol = "sticky left-0 z-10 px-3 sm:px-5 max-w-32 sm:max-w-none shadow-[1px_0_0_var(--color-gray-200)] sm:shadow-none";
+  const missing = members.filter((m) => !data.some((p) => p.user_id === m.user_id));
+
+  // Classement réel correspondant à l'onglet affiché
+  const isTop5 = mode === "top5h" || mode === "top5f";
+  const realGender = real?.season === selected.code
+    ? (mode === "top5h" || mode === "globesh" ? real.men : real.women)
+    : undefined;
+  const general = realTop10(realGender, "general");
+  // Une ligne de référence : les 5 premiers du général, ou le leader de chaque globe
+  const reference = isTop5
+    ? RANK_STYLES.map((_, i) => general[i])
+    : GLOBE_COLS.map(({ discipline }) => realTop10(realGender, discipline)[0]);
+  const hasReal = reference.some(Boolean);
+  const isPastSeason = selected.code !== defaultSeason.code;
+
+  function hitFor(ibuId: string, col: number): Hit {
+    if (!ibuId) return null;
+    if (reference[col] === ibuId) return "exact";
+    return isTop5 && general.includes(ibuId) ? "top10" : null;
+  }
 
   if (loading) return (
     <div className="flex justify-center items-center min-h-[60vh] text-gray-400">Chargement...</div>
@@ -294,15 +442,15 @@ function PronosSkiClubContent() {
       {/* Titre + sélecteur Saison / Courses */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">🏔️ Les Pronos du Ski Club</h1>
-          {currentLeague && view === "saison" && deadlinePassed && (
-            <p className="text-sm text-gray-500 mt-1">
-              {currentLeague.name} · {data.length} joueur{data.length > 1 ? "s" : ""}
-            </p>
-          )}
-          {currentLeague && view === "courses" && (
-            <p className="text-sm text-gray-500 mt-1">{currentLeague.name}</p>
-          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="text-2xl font-bold text-gray-900">🏔️ Les Pronos du Ski Club</h1>
+            {/* Violet = couleur du Coin Ski Club dans le bandeau */}
+            {currentLeague && (
+              <span className="max-w-full truncate px-3 py-1 rounded-full border border-violet-200 bg-violet-100 text-violet-800 text-base font-semibold">
+                {currentLeague.name}
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex bg-gray-100 p-1 rounded-xl gap-1">
           {VIEWS.map(({ key, label: vLabel }) => (
@@ -328,8 +476,8 @@ function PronosSkiClubContent() {
       {/* ── Vue Courses ── */}
       {view === "courses" && currentLeague && (
         <>
-          <p className="mb-4 text-sm text-gray-500">
-            🔒 Les pronos des membres d&apos;une course deviennent visibles dès son départ — recharge la page pour mettre à jour les statuts.
+          <p className="mb-4 px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50 text-sm text-blue-900">
+            🔒 Les pronos des membres d&apos;une course deviennent visibles dès son départ.
           </p>
           {coursesLoading ? (
             <div className="space-y-4">
@@ -359,6 +507,7 @@ function PronosSkiClubContent() {
                     venue={venue}
                     nbMembers={nb_members}
                     myUserId={user?.user_id}
+                    athMap={athMap}
                     defaultOpen={venue.event_id === openVenueId}
                     focusRaceId={focus?.raceId ?? null}
                   />
@@ -375,6 +524,13 @@ function PronosSkiClubContent() {
       {currentLeague && !deadlinePassed && (
         <div className="mb-6 p-4 bg-amber-50 border-l-4 border-amber-400 rounded-xl text-amber-800 text-sm">
           <b>🔒</b> Les pronos des autres joueurs restent masqués jusqu&apos;à la deadline de la saison — seuls les tiens sont affichés ci-dessous.
+        </div>
+      )}
+
+      {/* Avant la deadline, on ne reçoit que ses propres pronos : pas de décompte */}
+      {currentLeague && deadlinePassed && members.length > 0 && (
+        <div className="mb-4 sm:max-w-xs">
+          <Participation nbPicks={data.length} nbMembers={members.length} />
         </div>
       )}
 
@@ -401,15 +557,31 @@ function PronosSkiClubContent() {
           <p className="text-sm">Aucun pronostic enregistré pour l&apos;instant.</p>
         </div>
       ) : (
+        <>
+        {hasReal && (
+          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-600">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-green-600" />
+              {isTop5 ? "Bonne place" : isPastSeason ? "Vainqueur du globe" : "Leader de la discipline"}
+            </span>
+            {isTop5 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
+                Dans le top 10, à une autre place
+              </span>
+            )}
+            {!isPastSeason && <span className="text-gray-500">Provisoire jusqu&apos;à la fin de la saison</span>}
+          </div>
+        )}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200">
-                  <th className="text-left px-5 py-3 font-semibold text-gray-600">Joueur</th>
+                <tr className="bg-violet-100 border-b border-violet-200">
+                  <th className={`${stickyCol} bg-violet-100 text-left py-3 font-semibold text-violet-900`}>{isTop5 ? "Place" : "Discipline"}</th>
 
                   {(mode === "top5h" || mode === "top5f") && RANK_STYLES.map(({ bg, text, label: rl }) => (
-                    <th key={rl} className="px-3 py-3">
+                    <th key={rl} className="px-4 py-3 text-left">
                       <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full ${bg} ${text} text-xs font-bold`}>
                         {rl}
                       </span>
@@ -417,13 +589,23 @@ function PronosSkiClubContent() {
                   ))}
 
                   {(mode === "globesh" || mode === "globesf") && GLOBE_COLS.map(({ icon, label: gl }) => (
-                    <th key={gl} className="px-4 py-3 text-left font-medium text-gray-600">
+                    <th key={gl} className="px-4 py-3 text-left font-semibold text-violet-900">
                       <span className="mr-1">{icon}</span>{gl}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
+                {hasReal && (
+                  <tr className="bg-amber-100 border-b-2 border-amber-300">
+                    <td className={`${stickyCol} bg-amber-100 py-3 font-bold text-amber-900`}>
+                      📊 {isTop5 ? "Classement" : isPastSeason ? "Vainqueur" : "Leader"} {isTop5 && isPastSeason ? "final" : isPastSeason ? "" : "actuel"}
+                    </td>
+                    {reference.map((id, i) => (
+                      <td key={i} className="px-2 py-3"><AthleteCell ibuId={id} map={athMap} /></td>
+                    ))}
+                  </tr>
+                )}
                 {sorted.map((p) => {
                   const isMe = p.user_id === user?.user_id;
                   const cells =
@@ -433,10 +615,10 @@ function PronosSkiClubContent() {
                                         [p.globes.sprint_f, p.globes.pursuit_f, p.globes.individual_f, p.globes.mass_start_f];
 
                   return (
-                    <tr key={p.user_id} className={isMe ? "bg-blue-50" : "hover:bg-gray-50"}>
-                      <td className="px-5 py-3 font-medium text-gray-800">
-                        <div className="flex items-center gap-2">
-                          {p.username}
+                    <tr key={p.user_id} className={`group ${isMe ? "bg-blue-50" : "hover:bg-gray-50"}`}>
+                      <td className={`${stickyCol} ${isMe ? "bg-blue-50" : "bg-white group-hover:bg-gray-50"} py-2 font-medium text-gray-800`}>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="truncate">{p.username}</span>
                           {isMe && (
                             <span className="px-1.5 py-0.5 rounded text-xs bg-blue-600 text-white font-semibold">
                               Moi
@@ -445,8 +627,15 @@ function PronosSkiClubContent() {
                         </div>
                       </td>
                       {cells.map((id, i) => (
-                        <td key={i} className="px-4 py-3 text-gray-700">
-                          <AthleteCell ibuId={id} map={athMap} />
+                        <td key={i} className="px-2 py-2 text-gray-700">
+                          {/* Fiche du biathlète ; avant la deadline, Focus Biathlète est verrouillé */}
+                          {id && deadlinePassed ? (
+                            <Link href={`/ligue/biathlete?id=${encodeURIComponent(id)}`} title="Voir qui l'a choisi" className="inline-block rounded-lg hover:bg-violet-100 transition-colors">
+                              <AthleteCell ibuId={id} map={athMap} hit={hitFor(id, i)} realRank={isTop5 ? general.indexOf(id) + 1 : 1} />
+                            </Link>
+                          ) : (
+                            <AthleteCell ibuId={id} map={athMap} hit={hitFor(id, i)} realRank={isTop5 ? general.indexOf(id) + 1 : 1} />
+                          )}
                         </td>
                       ))}
                     </tr>
@@ -455,7 +644,14 @@ function PronosSkiClubContent() {
               </tbody>
             </table>
           </div>
+          {/* Avant la deadline, les pronos des autres sont masqués : on ne sait pas qui manque */}
+          {currentLeague && deadlinePassed && missing.length > 0 && (
+            <p className="px-4 sm:px-5 py-3 border-t border-gray-200 bg-gray-50 text-sm text-gray-500">
+              💤 Sans pronos : {missing.map((m) => m.username).join(", ")}
+            </p>
+          )}
         </div>
+        </>
       )}
       </>
       )}

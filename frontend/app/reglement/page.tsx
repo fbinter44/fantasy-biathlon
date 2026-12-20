@@ -141,7 +141,7 @@ export default function ReglementPage() {
 
           {/* Globes */}
           <div className="mb-6">
-            <h3 className="font-semibold text-gray-700 mb-2">2. Globes de Cristal</h3>
+            <h3 className="font-semibold text-gray-700 mb-2">2. Petits globes</h3>
             <p className="text-sm mb-3">
               Tu dois prédire le vainqueur du globe pour chacune des <strong>8 combinaisons</strong> discipline × genre :
             </p>

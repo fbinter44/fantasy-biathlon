@@ -210,7 +210,7 @@ export default function ConfidentialitePage() {
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">{pays}</span>
                   <a href={lien} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-500 hover:underline">
-                    Politique →
+                    Politique
                   </a>
                 </div>
               </div>

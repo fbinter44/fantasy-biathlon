@@ -106,7 +106,7 @@ function GenderCard({
         {/* Globes */}
         <div>
           <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">
-            🌍 Globes de cristal
+            🌍 Petits globes
           </h3>
           <div className="space-y-2">
             {GLOBE_DISCIPLINES.map(({ key, label: discLabel, icon }) => {

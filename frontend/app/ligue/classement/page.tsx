@@ -4,20 +4,16 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
-import { classement, leagues, score, PlayerPoints, RaceScoreDetail } from "@/lib/api";
-import type { VenueEvolution } from "@/lib/api";
-import { buildChartData } from "@/lib/utils";
-import type { ChartRow } from "@/lib/utils";
+import { classement, score, PlayerPoints, RaceScoreDetail } from "@/lib/api";
 import { useSeason } from "@/context/SeasonContext";
 import SeasonGuard from "@/components/SeasonGuard";
+import EvolutionView from "@/components/EvolutionView";
 import ScoreExplainer from "@/components/ScoreExplainer";
 import DataStatusBanner from "@/components/DataStatusBanner";
 import { SCORE_HINTS } from "@/lib/scoreHints";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, LabelList,
-  LineChart, Line, CartesianGrid,
-  type TooltipContentProps,
 } from "recharts";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -28,100 +24,38 @@ type ChartMetric = "total" | "gender" | "globes" | "races";
 // ─── Constantes ──────────────────────────────────────────────────────────────
 
 const MEDALS = ["🥇", "🥈", "🥉"];
-const COLORS = ["#3b82f6","#ec4899","#10b981","#f59e0b","#8b5cf6","#ef4444","#06b6d4","#84cc16"];
 
 const CHART_METRICS: { key: ChartMetric; label: string; icon: string; caption: string }[] = [
-  { key: "total",  label: "Répartition des points", icon: "📊",
+  { key: "total",  label: "Classement général",     icon: "📊",
     caption: "📸 Projection (points saison, d'après le classement général IBU actuel) + ✅ points courses acquis" },
-  { key: "gender", label: "Hommes vs Femmes",        icon: "👥",
-    caption: "📸 Projection — d'après le classement général IBU actuel, évolue après chaque course" },
-  { key: "globes", label: "Globes de cristal",       icon: "🌍",
+  { key: "gender", label: "Top 5 général H vs F",    icon: "👥",
+    caption: "📸 Projection — points des top 5 général hommes et femmes, d'après le classement IBU actuel, évolue après chaque course" },
+  { key: "globes", label: "Petits globes",           icon: "🌍",
     caption: "📸 Projection — d'après les leaders actuels de chaque discipline, évolue après chaque course" },
   { key: "races",  label: "Courses",                 icon: "🎯",
     caption: "✅ Points acquis définitivement" },
 ];
 
-// Couleurs "projection" vs "acquis", reprises dans le graphe Répartition
+// Couleurs "projection" vs "acquis", reprises dans le graphe Classement général
 const PROJECTION_COLOR = "#6366f1";
 const ACQUIS_COLOR = "#f59e0b";
 
+// Colonne "Joueur" figée quand un tableau défile horizontalement (mobile).
+// Toujours y ajouter un fond opaque : les autres colonnes passent dessous.
+const STICKY_PLAYER = "sticky z-10 shadow-[1px_0_0_var(--color-gray-200)] sm:shadow-none";
+// "Rang", figé devant "Joueur" : largeur fixe, car "Joueur" se cale dessus (left-14)
+const STICKY_RANK = "sticky left-0 z-10 w-14 min-w-14 max-w-14 pl-3 pr-1";
+
 // En-têtes du tableau complet — infobulle au survol pour les colonnes de points
 const TABLE_COLUMNS: { label: string; hint?: string; icon?: string }[] = [
-  { label: "#" },
+  { label: "Rang" },
   { label: "Joueur" },
   { label: "Total",   ...SCORE_HINTS.total },
-  { label: "Hommes",  ...SCORE_HINTS.men },
-  { label: "Femmes",  ...SCORE_HINTS.women },
-  { label: "Globes",  ...SCORE_HINTS.globes },
+  { label: "Top 5 H", ...SCORE_HINTS.men },
+  { label: "Top 5 F", ...SCORE_HINTS.women },
+  { label: "Petits globes", ...SCORE_HINTS.globes },
   { label: "Courses", ...SCORE_HINTS.races },
 ];
-
-// ─── Tooltip personnalisé (évolution) ────────────────────────────────────────
-
-interface EvoPayloadEntry { name?: string; value?: number; color?: string; }
-interface EvoTooltipProps {
-  active?: boolean;
-  payload?: EvoPayloadEntry[];
-  label?: string;
-  fullEvolution: VenueEvolution[];
-}
-
-function EvoTooltip({ active, payload, label, fullEvolution }: EvoTooltipProps) {
-  if (!active || !payload?.length || !label) return null;
-
-  const venueIdx = fullEvolution.findIndex((v) => v.name === label);
-  if (venueIdx < 0) return null;
-  const venue = fullEvolution[venueIdx];
-  const prevVenue = venueIdx > 0 ? fullEvolution[venueIdx - 1] : null;
-
-  const sorted = [...payload].sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-
-  return (
-    <div className="bg-white border border-gray-200 rounded-xl shadow-lg p-4 min-w-[220px] text-sm">
-      <p className="font-semibold text-gray-800 mb-3">{label}</p>
-      {sorted.map((entry) => {
-        const username = entry.name ?? "";
-        const player = venue.players.find((p) => p.username === username);
-        const prevPlayer = prevVenue?.players.find((p) => p.username === username);
-        if (!player) return null;
-
-        const delta = prevPlayer != null ? player.total_points - prevPlayer.total_points : null;
-        const parts: string[] = [];
-        if (prevPlayer != null) {
-          const dH = player.men_points - prevPlayer.men_points;
-          const dF = player.women_points - prevPlayer.women_points;
-          const dG = player.globe_points - prevPlayer.globe_points;
-          const dR = player.race_points - prevPlayer.race_points;
-          if (dH !== 0) parts.push(`H ${dH > 0 ? "+" : ""}${dH}`);
-          if (dF !== 0) parts.push(`F ${dF > 0 ? "+" : ""}${dF}`);
-          if (dG !== 0) parts.push(`Globes ${dG > 0 ? "+" : ""}${dG}`);
-          if (dR !== 0) parts.push(`Courses ${dR > 0 ? "+" : ""}${dR}`);
-        }
-
-        return (
-          <div key={username} className="mb-2.5">
-            <div className="flex items-center gap-2">
-              <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
-              <span className="font-medium text-gray-800 truncate">{username}</span>
-              <span className="ml-auto font-bold text-blue-700 shrink-0">{player.total_points} pts</span>
-            </div>
-            {delta != null && (
-              <p className="ml-4 mt-0.5 text-xs text-gray-500">
-                {delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : "stable"} ce week-end
-                {parts.length > 0 && (
-                  <span className="text-gray-400 ml-1">({parts.join(" · ")})</span>
-                )}
-              </p>
-            )}
-          </div>
-        );
-      })}
-      <p className="text-xs text-gray-400 border-t border-gray-100 pt-2 mt-1">
-        Cliquez sur la légende pour voir le détail 🔍
-      </p>
-    </div>
-  );
-}
 
 // ─── Graphe "Courses" : infobulle + détail des bons pronos au clic ───────────
 
@@ -194,9 +128,9 @@ function RaceWinsModal({
 
         <Link
           href={`/ligue/classement/detail?userId=${player.user_id}`}
-          className="block mt-4 text-sm text-blue-600 hover:text-blue-800 font-medium"
+          className="block mt-4 rounded-full border border-blue-200 bg-blue-50 px-4 py-2 text-center text-sm font-medium text-blue-700 hover:bg-blue-100 transition-colors"
         >
-          Voir le détail complet de ses points →
+          Voir le détail de ses points
         </Link>
       </div>
     </div>
@@ -205,15 +139,31 @@ function RaceWinsModal({
 
 // ─── Composants ──────────────────────────────────────────────────────────────
 
-function PodiumCard({ player }: { player: PlayerPoints }) {
+const SUB_SCORES = [
+  { key: "men_points",   icon: "🧔", label: "Top 5 H",       hint: SCORE_HINTS.men.hint },
+  { key: "women_points", icon: "👩", label: "Top 5 F",       hint: SCORE_HINTS.women.hint },
+  { key: "globe_points", icon: "🌍", label: "Petits globes", hint: SCORE_HINTS.globes.hint },
+  { key: "race_points",  icon: "🎯", label: "Courses",       hint: SCORE_HINTS.races.hint },
+] as const;
+
+function PodiumCard({ player, isMe }: { player: PlayerPoints; isMe: boolean }) {
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-4 text-center shadow-sm">
-      <div className="text-3xl mb-1">{MEDALS[player.rank! - 1]}</div>
-      <div className="font-bold text-gray-900">{player.username}</div>
-      <div className="text-2xl font-bold text-blue-600 mt-1">{player.total_points} pts</div>
-      <div className="text-xs text-gray-400 mt-1">
-        H: {player.men_points} | F: {player.women_points} | Globes: {player.globe_points} | Courses: {player.race_points}
+    <div className={`border rounded-xl p-4 shadow-sm ${isMe ? "bg-blue-50 border-blue-200" : "bg-white border-gray-200"}`}>
+      <div className="flex items-center gap-3 mb-3">
+        <span className="text-3xl leading-none">{MEDALS[player.rank! - 1]}</span>
+        <span className="min-w-0 flex-1 font-bold text-gray-900 truncate">{player.username}</span>
+        <span className="shrink-0 text-2xl font-bold text-blue-600 tabular-nums">
+          {player.total_points} <span className="text-sm font-semibold">pts</span>
+        </span>
       </div>
+      <dl className="grid grid-cols-2 gap-2">
+        {SUB_SCORES.map(({ key, icon, label, hint }) => (
+          <div key={key} title={hint} className={`rounded-lg px-3 py-1.5 cursor-help ${isMe ? "bg-white" : "bg-gray-50"}`}>
+            <dt className="text-xs text-gray-500 whitespace-nowrap">{icon} {label}</dt>
+            <dd className="font-bold text-gray-900 tabular-nums">{player[key]}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
@@ -257,15 +207,6 @@ export default function ClassementSkiClubPage() {
   const [rankData, setRankData] = useState<PlayerPoints[]>([]);
   const [rankLoading, setRankLoading] = useState(true);
 
-  // Données évolution (chargées à la demande)
-  const [chartData, setChartData] = useState<ChartRow[]>([]);
-  const [players, setPlayers] = useState<string[]>([]);
-  const [myUsername, setMyUsername] = useState("");
-  const [fullEvolution, setFullEvolution] = useState<VenueEvolution[]>([]);
-  const [usernameToUserId, setUsernameToUserId] = useState<Map<string, string>>(new Map());
-  const [evoLoading, setEvoLoading] = useState(false);
-  const [evoLoaded, setEvoLoaded] = useState(false);
-
   // Chargement du classement
   useEffect(() => {
     if (authLoading) return;
@@ -283,39 +224,7 @@ export default function ClassementSkiClubPage() {
     load();
   }, [user, authLoading, currentLeague, router, selected.code]);
 
-  // Réinitialiser l'évolution quand la saison change
-  useEffect(() => {
-    setEvoLoaded(false);
-  }, [selected.code]);
-
-  // Chargement de l'évolution (uniquement quand l'onglet est ouvert)
-  useEffect(() => {
-    if (view !== "evolution" || evoLoaded || !user) return;
-    setEvoLoading(true);
-    async function load() {
-      try {
-        const [evo, league] = await Promise.all([
-          classement.evolution(selected.code),
-          currentLeague ? leagues.get(currentLeague.league_id, user!.token) : Promise.resolve(null),
-        ]);
-        const ids = league ? new Set(league.members.map((m) => m.user_id)) : null;
-        setMyUsername(
-          evo[0]?.players.find((p) => p.user_id === user!.user_id)?.username ?? user!.username
-        );
-        const { chartData: cd, players: pl, usernameToUserId: u2id } = buildChartData(evo, ids);
-        setChartData(cd);
-        setPlayers(pl);
-        setFullEvolution(evo);
-        setUsernameToUserId(u2id);
-        setEvoLoaded(true);
-      } finally {
-        setEvoLoading(false);
-      }
-    }
-    load();
-  }, [view, evoLoaded, user, currentLeague, selected.code]);
-
-  // Graphe Répartition : part "acquis" (courses, à la base) vs "projection" (points
+  // Graphe Classement général : part "acquis" (courses, à la base) vs "projection" (points
   // saison, au-dessus). Le total s'affiche sur le segment du haut : la projection,
   // ou les points acquis si la projection est à 0. Décidé ici, ligne par ligne :
   // Recharts saute les segments vides, l'index d'une étiquette n'est pas fiable.
@@ -329,16 +238,6 @@ export default function ClassementSkiClubPage() {
     };
   });
 
-  const venues = chartData.map((r) => r.venue as string);
-  const pivot = players.map((username) => {
-    const row: Record<string, string | number> = { Joueur: username };
-    chartData.forEach((r) => { row[r.venue as string] = r[username] ?? 0; });
-    return row;
-  }).sort((a, b) => {
-    const last = venues[venues.length - 1];
-    return (b[last] as number) - (a[last] as number);
-  });
-
   if (rankLoading) return (
     <div className="flex justify-center items-center min-h-[60vh] text-gray-400">Chargement...</div>
   );
@@ -348,7 +247,14 @@ export default function ClassementSkiClubPage() {
     <main className="max-w-7xl mx-auto px-4 py-8">
       {/* Titre + toggle */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">🏆 Classement du Ski Club</h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0">
+          <h1 className="text-2xl font-bold text-gray-900">🏆 Classement du Ski Club</h1>
+          {currentLeague && (
+            <span className="max-w-full truncate px-3 py-1 rounded-full border border-violet-200 bg-violet-100 text-violet-800 text-base font-semibold">
+              {currentLeague.name}
+            </span>
+          )}
+        </div>
         <div className="flex bg-gray-100 p-1 rounded-xl gap-1">
           <button
             onClick={() => setView("classement")}
@@ -368,7 +274,7 @@ export default function ClassementSkiClubPage() {
                 : "text-gray-500 hover:text-gray-700"
             }`}
           >
-            📉 Évolution
+            📈 Évolution
           </button>
         </div>
       </div>
@@ -383,49 +289,12 @@ export default function ClassementSkiClubPage() {
             <section className="mb-8">
               <h2 className="text-lg font-semibold text-gray-700 mb-3">🥇 Top 3</h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {rankData.slice(0, 3).map((p) => <PodiumCard key={p.user_id} player={p} />)}
+                {rankData.slice(0, 3).map((p) => <PodiumCard key={p.user_id} player={p} isMe={p.user_id === user?.user_id} />)}
               </div>
             </section>
           )}
 
           <section className="mb-10">
-            <h2 className="text-lg font-semibold text-gray-700 mb-3">📋 Tableau complet</h2>
-            <div className="overflow-x-auto rounded-xl border border-gray-200">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50">
-                  <tr>
-                    {TABLE_COLUMNS.map(({ label: h, hint, icon }) => (
-                      <th key={h} className="text-left px-4 py-3 font-medium text-gray-600">
-                        {hint ? (
-                          <span title={hint} className="cursor-help border-b border-dotted border-gray-400 whitespace-nowrap">
-                            {h} <span className="text-xs">{icon}</span>
-                          </span>
-                        ) : h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {rankData.map((p) => {
-                    const isMe = p.user_id === user?.user_id;
-                    return (
-                      <tr key={p.user_id} className={isMe ? "bg-blue-50 font-medium" : "hover:bg-gray-50"}>
-                        <td className="px-4 py-3 text-gray-400">{p.rank}</td>
-                        <td className="px-4 py-3">{p.username}{isMe && " 👤"}</td>
-                        <td className="px-4 py-3 font-bold text-blue-700">{p.total_points}</td>
-                        <td className="px-4 py-3">{p.men_points}</td>
-                        <td className="px-4 py-3">{p.women_points}</td>
-                        <td className="px-4 py-3">{p.globe_points}</td>
-                        <td className="px-4 py-3">{p.race_points}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="mb-6">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
               <h2 className="text-lg font-semibold text-gray-700">
                 {CHART_METRICS.find((m) => m.key === chartMetric)?.icon}{" "}
@@ -476,11 +345,11 @@ export default function ClassementSkiClubPage() {
                   ]}
                   {/* Tableau, pas <>...</> : Recharts lit children directement et ne déplie pas les Fragments */}
                   {chartMetric === "gender" && [
-                    <Bar key="men" dataKey="men_points" name="Hommes" fill="#3b82f6" radius={[4,4,0,0]} />,
-                    <Bar key="women" dataKey="women_points" name="Femmes" fill="#ec4899" radius={[4,4,0,0]} />,
+                    <Bar key="men" dataKey="men_points" name="Top 5 Hommes" fill="#3b82f6" radius={[4,4,0,0]} />,
+                    <Bar key="women" dataKey="women_points" name="Top 5 Femmes" fill="#ec4899" radius={[4,4,0,0]} />,
                   ]}
                   {chartMetric === "globes" && (
-                    <Bar dataKey="globe_points" name="Globes" fill="#10b981" radius={[4,4,0,0]}>
+                    <Bar dataKey="globe_points" name="Petits globes" fill="#10b981" radius={[4,4,0,0]}>
                       <LabelList dataKey="globe_points" position="top" style={{ fontSize: 12 }} />
                     </Bar>
                   )}
@@ -506,23 +375,80 @@ export default function ClassementSkiClubPage() {
                     <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: ACQUIS_COLOR }} /> ✅ Acquis (Courses)
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: PROJECTION_COLOR }} /> 📸 Projection (Hommes + Femmes + Globes)
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: PROJECTION_COLOR }} /> 📸 Projection (Top 5 H + Top 5 F + Petits globes)
                   </span>
                 </div>
               )}
               {chartMetric === "gender" && (
                 <div className="flex items-center justify-center gap-4 mt-2 text-xs text-gray-600">
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Hommes
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Top 5 général Hommes
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-pink-500" /> Femmes
+                    <span className="w-2.5 h-2.5 rounded-full bg-pink-500" /> Top 5 général Femmes
                   </span>
                 </div>
               )}
               {chartMetric === "races" && (
                 <p className="text-center text-xs text-gray-400 mt-2">🔍 Clique sur une barre pour voir les bons pronos du joueur</p>
               )}
+            </div>
+          </section>
+
+          <section className="mb-6">
+            <h2 className="text-lg font-semibold text-gray-700 mb-3">📋 Tableau complet</h2>
+            {/* Même style que le classement de Mes Résultats */}
+            {/* Marge sur le cadre, pas sur la zone qui défile : sinon les colonnes
+                réapparaissent à gauche de la colonne figée */}
+            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-3">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm tabular-nums">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-wide text-gray-500">
+                    {TABLE_COLUMNS.map(({ label: h, hint, icon }, ci) => (
+                      <th
+                        key={h}
+                        title={hint}
+                        className={`bg-gray-50 py-2.5 font-semibold whitespace-nowrap ${hint ? "text-right cursor-help" : "text-left"} ${h === "Joueur" ? `${STICKY_PLAYER} left-14` : ""} ${
+                          ci === 0 ? `${STICKY_RANK} rounded-l-lg` : ci === TABLE_COLUMNS.length - 1 ? "rounded-r-lg pl-2 pr-3" : "px-2"
+                        }`}
+                      >
+                        {icon && <span className="opacity-70">{icon} </span>}{h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rankData.map((p) => {
+                    const isMe = p.user_id === user?.user_id;
+                    const medal = p.rank ? MEDALS[p.rank - 1] : undefined;
+                    return (
+                      <tr
+                        key={p.user_id}
+                        className={`group border-t border-gray-100 ${
+                          isMe ? "bg-blue-50" : "hover:bg-gray-50"
+                        }`}
+                      >
+                        <td className={`${STICKY_RANK} py-2 text-gray-400 ${isMe ? "bg-blue-50 shadow-[inset_3px_0_0_var(--color-blue-500)]" : "bg-white group-hover:bg-gray-50"}`}>
+                          {medal ? <span className="text-base leading-none">{medal}</span> : p.rank}
+                        </td>
+                        <td className={`${STICKY_PLAYER} left-14 py-2 px-2 ${isMe ? "bg-blue-50 font-semibold text-blue-800" : "bg-white group-hover:bg-gray-50 text-gray-700"}`}>
+                          <span className="flex items-center gap-1.5 max-w-32 sm:max-w-none">
+                            <span className="truncate">{p.username}</span>
+                            {isMe && <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">toi</span>}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 text-right font-bold text-gray-900">{p.total_points}</td>
+                        <td className="py-2 px-2 text-right text-gray-600">{p.men_points}</td>
+                        <td className="py-2 px-2 text-right text-gray-600">{p.women_points}</td>
+                        <td className="py-2 px-2 text-right text-gray-600">{p.globe_points}</td>
+                        <td className="py-2 pl-2 pr-3 text-right text-gray-600">{p.race_points}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             </div>
           </section>
 
@@ -539,130 +465,14 @@ export default function ClassementSkiClubPage() {
       )}
 
       {/* ── Vue Évolution ── */}
-      {view === "evolution" && (
-        <>
-          {evoLoading ? (
-            <div className="flex justify-center items-center min-h-[40vh] text-gray-400">
-              Calcul de l&apos;évolution… (peut prendre quelques secondes)
-            </div>
-          ) : chartData.length === 0 ? (
-            <p className="text-gray-500 text-sm">
-              📅 Reviens après le premier week-end de courses pour voir l&apos;évolution des scores (un point par week-end terminé).
-            </p>
-          ) : (
-            <>
-              <div className="mb-6 p-3 bg-yellow-50 border border-yellow-200 rounded-xl text-yellow-800 text-sm">
-                ⚠️ Cette vue n&apos;est actualisée qu&apos;à la fin de chaque week-end de compétitions.
-              </div>
-
-              <section className="mb-10">
-                <h2 className="text-lg font-semibold text-gray-700 mb-3">📈 Évolution des points</h2>
-                <p className="text-xs text-gray-400 mb-2">Survolez un point pour voir le détail du week-end · Cliquez sur un nom dans la légende pour voir son score détaillé</p>
-                <div className="bg-white border border-gray-200 rounded-xl p-4">
-                  <ResponsiveContainer key={viewportWidth} width="100%" height={420}>
-                    <LineChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 45 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                      <XAxis
-                        dataKey="venue"
-                        tick={{ fontSize: 12 }}
-                        angle={-45}
-                        textAnchor="end"
-                        interval={0}
-                        tickFormatter={(name: string) => (name.length > 12 ? `${name.slice(0, 11)}…` : name)}
-                      />
-                      <YAxis tick={{ fontSize: 12 }} />
-                      <Tooltip
-                        content={(props: TooltipContentProps) => (
-                          <EvoTooltip
-                            active={props.active}
-                            payload={props.payload as unknown as EvoPayloadEntry[]}
-                            label={props.label as string | undefined}
-                            fullEvolution={fullEvolution}
-                          />
-                        )}
-                      />
-                      {players.map((username, i) => {
-                        const isMe = username === myUsername;
-                        return (
-                          <Line
-                            key={username}
-                            type="monotone"
-                            dataKey={username}
-                            stroke={isMe ? "#ef4444" : COLORS[i % COLORS.length]}
-                            strokeWidth={isMe ? 3 : 1.5}
-                            dot={false}
-                            activeDot={{
-                              r: 5,
-                              cursor: "pointer",
-                              onClick: () => {
-                                const userId = usernameToUserId.get(username);
-                                if (userId) router.push(`/ligue/classement/detail?userId=${userId}`);
-                              },
-                            }}
-                            opacity={isMe ? 1 : 0.6}
-                          />
-                        );
-                      })}
-                    </LineChart>
-                  </ResponsiveContainer>
-                  {/* Légende maison, en dehors du SVG : sous les étiquettes de
-                      week-ends (inclinées), jamais en compétition d'espace
-                      avec elles. Garde le clic vers le détail du joueur. */}
-                  <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 mt-3 text-xs">
-                    {players.map((username, i) => {
-                      const isMe = username === myUsername;
-                      return (
-                        <button
-                          key={username}
-                          onClick={() => {
-                            const userId = usernameToUserId.get(username);
-                            if (userId) router.push(`/ligue/classement/detail?userId=${userId}`);
-                          }}
-                          className={`flex items-center gap-1.5 hover:underline ${isMe ? "font-semibold text-gray-900" : "text-gray-600"}`}
-                        >
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: isMe ? "#ef4444" : COLORS[i % COLORS.length] }}
-                          />
-                          {username}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </section>
-
-              <section>
-                <h2 className="text-lg font-semibold text-gray-700 mb-3">📋 Détail par week-end</h2>
-                <div className="overflow-x-auto rounded-xl border border-gray-200">
-                  <table className="w-full text-sm">
-                    <thead className="bg-gray-50">
-                      <tr>
-                        <th className="text-left px-4 py-3 font-medium text-gray-600">Joueur</th>
-                        {venues.map((v) => (
-                          <th key={v} className="text-left px-4 py-3 font-medium text-gray-600">{v}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {pivot.map((row) => {
-                        const isMe = row["Joueur"] === myUsername;
-                        return (
-                          <tr key={row["Joueur"]} className={isMe ? "bg-blue-50 font-medium" : "hover:bg-gray-50"}>
-                            <td className="px-4 py-3">{row["Joueur"]}{isMe && " 👤"}</td>
-                            {venues.map((v) => (
-                              <td key={v} className="px-4 py-3">{row[v] ?? 0}</td>
-                            ))}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </>
-          )}
-        </>
+      {view === "evolution" && user && (
+        <EvolutionView
+          token={user.token}
+          myUserId={user.user_id}
+          season={selected.code}
+          leagueId={currentLeague?.league_id ?? null}
+          viewportWidth={viewportWidth}
+        />
       )}
     </main>
     </SeasonGuard>

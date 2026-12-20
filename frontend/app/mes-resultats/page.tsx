@@ -37,6 +37,12 @@ const SUB_SCORES: { key: "men_points" | "women_points" | "globe_points" | "race_
 // Podium dans un ski club : médaille seulement (fonds teintés or/bronze trop proches)
 const MEDALS: Record<number, string> = { 1: "🥇", 2: "🥈", 3: "🥉" };
 
+// Colonnes "Rang" et "Joueur" figées quand le tableau défile (mobile). Largeur
+// de "Rang" fixe, car "Joueur" se cale dessus (left-14). Fond opaque obligatoire :
+// les autres colonnes passent dessous.
+const STICKY_RANK = "sticky left-0 z-10 w-14 min-w-14 max-w-14 pl-3 pr-1";
+const STICKY_PLAYER = "sticky left-14 z-10 px-2 shadow-[1px_0_0_var(--color-gray-200)] sm:shadow-none";
+
 const PILL_BUTTON =
   "rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-sm font-medium text-gray-600 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900";
 
@@ -278,8 +284,8 @@ export default function MesResultatsPage() {
               <thead>
                 {/* Bandeau d'étiquettes : fond gris clair arrondi, libellés en petites capitales */}
                 <tr className="text-[11px] uppercase tracking-wide text-gray-500">
-                  <th className="bg-gray-50 rounded-l-lg py-2.5 pl-3 pr-2 text-left font-semibold w-10">#</th>
-                  <th className="bg-gray-50 py-2.5 px-2 text-left font-semibold">Joueur</th>
+                  <th className={`${STICKY_RANK} bg-gray-50 rounded-l-lg py-2.5 text-left font-semibold`}>Rang</th>
+                  <th className={`${STICKY_PLAYER} bg-gray-50 py-2.5 text-left font-semibold`}>Joueur</th>
                   {COLUMNS.map((col, ci) => {
                     const active = sortKey === col.key;
                     return (
@@ -308,8 +314,8 @@ export default function MesResultatsPage() {
                   if (row === "gap") {
                     return (
                       <tr key={`gap-${i}`} className="border-t border-gray-100">
-                        <td className="py-1.5 px-2 text-center text-gray-300">···</td>
-                        <td className="py-1.5 px-2 text-center text-gray-300">···</td>
+                        <td className={`${STICKY_RANK} bg-white py-1.5 text-gray-300`}>···</td>
+                        <td className={`${STICKY_PLAYER} bg-white py-1.5 text-gray-300`}>···</td>
                         {COLUMNS.map((col) => (
                           <td key={col.key} className="py-1.5 px-2 text-right text-gray-300">···</td>
                         ))}
@@ -323,16 +329,18 @@ export default function MesResultatsPage() {
                   return (
                     <tr
                       key={row.user_id}
-                      className={`border-t border-gray-100 transition-colors ${
-                        isMe ? "bg-blue-50 shadow-[inset_3px_0_0_var(--color-blue-500)]" : "hover:bg-gray-50"
+                      className={`group border-t border-gray-100 ${
+                        isMe ? "bg-blue-50" : "hover:bg-gray-50"
                       }`}
                     >
-                      <td className="py-2 pl-3 pr-2 text-gray-400">
+                      <td className={`${STICKY_RANK} py-2 text-gray-400 ${isMe ? "bg-blue-50 shadow-[inset_3px_0_0_var(--color-blue-500)]" : "bg-white group-hover:bg-gray-50"}`}>
                         {medal ? <span className="text-base leading-none">{medal}</span> : displayRank}
                       </td>
-                      <td className={`py-2 px-2 ${isMe ? "font-semibold text-blue-800" : "text-gray-700"}`}>
-                        {row.username}
-                        {isMe && <span className="ml-1.5 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white align-middle">toi</span>}
+                      <td className={`${STICKY_PLAYER} py-2 ${isMe ? "bg-blue-50 font-semibold text-blue-800" : "bg-white group-hover:bg-gray-50 text-gray-700"}`}>
+                        <span className="flex items-center gap-1.5 max-w-32 sm:max-w-none">
+                          <span className="truncate">{row.username}</span>
+                          {isMe && <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">toi</span>}
+                        </span>
                       </td>
                       {COLUMNS.map((col) => (
                         <td

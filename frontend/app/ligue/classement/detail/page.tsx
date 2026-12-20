@@ -125,7 +125,7 @@ function GlobeTable({ globes }: { globes: GlobeScoreDetail[] }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden mb-4">
       <div className="px-5 py-3 bg-gray-50 border-b border-gray-100 font-semibold text-gray-800 text-sm">
-        🌍 Globes de cristal
+        🌍 Petits globes
       </div>
       <div className="overflow-x-auto">
       <table className="w-full text-sm">
