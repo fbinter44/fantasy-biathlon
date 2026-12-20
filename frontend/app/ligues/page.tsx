@@ -240,7 +240,9 @@ export default function LiguesPage() {
     // Largeur resserrée : une ligne de club est courte, sur toute la largeur
     // du site le bouton "Sélectionner" se retrouvait loin du nom du club
     <main className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-2xl font-bold text-gray-900 mb-2">🏔️ Mes Ski Clubs</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">
+        🏔️ Mes Ski Clubs <span className="text-lg text-gray-400 font-normal">({myLeagues.length})</span>
+      </h1>
 
       {/* Banner si pas de ligue sélectionnée */}
       {!currentLeague && (
@@ -266,9 +268,6 @@ export default function LiguesPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start">
         {/* Liste des ligues */}
         <section>
-          <h2 className="text-lg font-semibold text-gray-700 mb-3">
-            🛠️ Mes ski clubs <span className="text-gray-400 font-normal">({myLeagues.length})</span>
-          </h2>
           {myLeagues.length === 0 ? (
             <div className="p-6 rounded-xl border border-dashed border-gray-300 bg-white text-center text-gray-500 text-sm">
               Tu ne fais partie d&apos;aucun ski club pour l&apos;instant.

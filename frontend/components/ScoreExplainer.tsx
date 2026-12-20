@@ -10,7 +10,7 @@ export default function ScoreExplainer({ className = "" }: { className?: string 
       </summary>
       <div className="px-4 pb-3 space-y-2 text-gray-700">
         <p>
-          📸 <strong>Points saison</strong> (Hommes, Femmes, Globes) : <strong>une projection</strong>.
+          📸 <strong>Points saison</strong> (top 5 hommes, top 5 femmes, petits globes) : <strong>une projection</strong>.
           Ils sont calculés comme si la saison s&apos;arrêtait aujourd&apos;hui, d&apos;après le classement général IBU actuel.
           Ils montent ou descendent après chaque course et ne seront définitifs qu&apos;à la fin de la saison.
         </p>

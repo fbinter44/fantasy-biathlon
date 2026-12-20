@@ -193,18 +193,18 @@ function RaceRow({
 
   return (
     <div className="border-b border-gray-50 last:border-0">
-      <div className="flex items-center gap-3 py-2.5 px-1">
+      <div className="flex items-center gap-2 sm:gap-3 py-2.5 sm:px-1">
         {/* Date + heure */}
-        <div className="flex flex-col w-24 shrink-0">
+        <div className="flex flex-col w-20 sm:w-24 shrink-0">
           <span className="text-xs text-gray-400">{formatDate(race.start_time)}</span>
           {formatTime(race.start_time) && (
             <span className="text-xs text-gray-300 font-mono">{formatTime(race.start_time)}</span>
           )}
         </div>
 
-        {/* Badges discipline + genre */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${disciplineColor}`}>
+        {/* Badges discipline + genre (le genre passe dessous si la place manque sur mobile) */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 sm:shrink-0">
+          <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${disciplineColor}`}>
             {race.discipline_display}
           </span>
           <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${genderColor}`}>
@@ -219,20 +219,21 @@ function RaceRow({
           {race.status === "en_cours" ? null : race.is_past ? (
             <button
               onClick={toggle}
-              className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors"
+              aria-expanded={open}
+              aria-label={open ? "Masquer les résultats" : "Voir les résultats"}
+              className="flex items-center gap-1 p-2 -m-2 text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors"
             >
-              {loading ? "Chargement…" : open ? "Masquer" : "Résultats"}
+              {/* Mobile : le chevron suffit, le texte ferait déborder la ligne */}
+              <span className="hidden sm:inline">{loading ? "Chargement…" : open ? "Masquer" : "Résultats"}</span>
               {race.status === "provisoire" && (
                 <span title="Résultats provisoires" aria-label="Résultats provisoires" className="cursor-help">⏳</span>
               )}
-              {!loading && (
-                <svg
-                  className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-180" : ""}`}
-                  fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              )}
+              <svg
+                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 transition-transform ${open ? "rotate-180" : ""} ${loading ? "animate-pulse sm:hidden" : ""}`}
+                fill="none" stroke="currentColor" viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
             </button>
           ) : (
             <span className="text-xs text-gray-300">À venir</span>

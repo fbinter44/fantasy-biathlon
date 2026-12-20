@@ -8,24 +8,35 @@ import { useSeason } from "@/context/SeasonContext";
 import { leagues, LeagueListItem } from "@/lib/api";
 import Logo from "@/components/Logo";
 
-const NAV_PERSONAL = [
-  { href: "/ligues",        label: "🏔️ Mes Ski Clubs" },
-  { href: "/pronostics",    label: "📝 Mes Pronos" },
-  { href: "/mes-resultats", label: "📊 Mes Résultats" },
-  { href: "/compte",        label: "👤 Mon Compte" },
+interface NavEntry { href: string; icon: string; label: string; description: string; }
+
+const NAV_PERSONAL: NavEntry[] = [
+  { href: "/ligues",        icon: "🏔️", label: "Mes Ski Clubs", description: "Créer, rejoindre ou changer de club" },
+  { href: "/pronostics",    icon: "📝", label: "Mes Pronos",    description: "Pronos saison et pronos course" },
+  { href: "/mes-resultats", icon: "📊", label: "Mes Résultats", description: "Ton score et tes classements" },
+  { href: "/compte",        icon: "👤", label: "Mon Compte",    description: "Profil, mot de passe et suggestions" },
 ];
 
-const NAV_LEAGUE = [
-  { href: "/ligue/pronostics",       label: "🏔️ Pronos du Ski Club" },
-  { href: "/ligue/biathlete",        label: "🔎 Focus Biathlète" },
-  { href: "/ligue/classement",       label: "🏆 Classement du Ski Club" },
-  { href: "/ligue/classement/detail", label: "🔍 Détail des scores" },
+const NAV_LEAGUE: NavEntry[] = [
+  { href: "/ligue/pronostics",        icon: "📝", label: "Pronos du Ski Club",     description: "Les choix de chaque membre" },
+  { href: "/ligue/biathlete",         icon: "🔎", label: "Focus Biathlète",        description: "Qui a misé sur qui ?" },
+  { href: "/ligue/classement",        icon: "🏆", label: "Classement du Ski Club", description: "Résultats et évolution du club" },
+  { href: "/ligue/classement/detail", icon: "🔍", label: "Détail des scores",      description: "Les points de chacun, prono par prono" },
 ];
 
-const NAV_IBU = [
-  { href: "/calendrier", label: "📅 Calendrier & Résultats" },
-  { href: "/classement", label: "🏅 Classements généraux" },
+const NAV_IBU: NavEntry[] = [
+  { href: "/calendrier", icon: "📅", label: "Calendrier & Résultats", description: "Toutes les courses de la saison" },
+  { href: "/classement", icon: "🏅", label: "Classements généraux",   description: "Général et petits globes" },
 ];
+
+/** Entrée du menu correspondant à la page affichée, sous-pages comprises : la
+ * plus précise l'emporte (/ligue/classement/detail avant /ligue/classement). */
+function activeHref(items: NavEntry[], pathname: string): string | undefined {
+  return items
+    .map(({ href }) => href)
+    .filter((href) => pathname === href || pathname.startsWith(href + "/"))
+    .sort((a, b) => b.length - a.length)[0];
+}
 
 // Pages accessibles en hors-saison (doit correspondre à BYPASS_PATHS dans AppGuard)
 const OFFSEASON_ACCESSIBLE = new Set(["/ligues", "/compte", "/calendrier"]);
@@ -39,21 +50,24 @@ const THEMES = {
     hover: "hover:bg-blue-50 hover:text-blue-800",
     on: "bg-blue-100 text-blue-800",
     bar: "bg-blue-500",
-    item: "bg-blue-50 text-blue-700 font-medium",
+    item: "bg-blue-50 text-blue-800",
+    tile: "bg-blue-100",
   },
   ibu: {
     icon: "🌍",
     hover: "hover:bg-teal-50 hover:text-teal-800",
     on: "bg-teal-100 text-teal-800",
     bar: "bg-teal-500",
-    item: "bg-teal-50 text-teal-700 font-medium",
+    item: "bg-teal-50 text-teal-800",
+    tile: "bg-teal-100",
   },
   club: {
     icon: "🏔️",
     hover: "hover:bg-violet-50 hover:text-violet-800",
     on: "bg-violet-100 text-violet-800",
     bar: "bg-violet-500",
-    item: "bg-violet-50 text-violet-700 font-medium",
+    item: "bg-violet-50 text-violet-800",
+    tile: "bg-violet-100",
   },
 } as const;
 type ThemeKey = keyof typeof THEMES;
@@ -124,131 +138,117 @@ function NavTrigger({
   );
 }
 
-/** Entrée "Changer de ski club" du menu du club sélectionné : les AUTRES
- * clubs du joueur s'affichent au survol (ordinateur) ou à l'appui (mobile).
- * On reste sur la page courante, qui se recharge avec le nouveau club.
- * Rien si le joueur n'a qu'un club. */
-function SwitchClubs({
-  leagues: all, currentId, onSelect, onClose, compact = false,
-}: {
-  leagues: LeagueListItem[];
-  currentId: string;
-  onSelect: (lg: LeagueListItem) => void;
-  onClose: () => void;
-  compact?: boolean;
+/** Contenu d'une ligne de menu : tuile icône, titre et description. */
+function MenuRow({ theme, icon, label, description, muted = false }: {
+  theme: ThemeKey; icon: string; label: string; description?: string; muted?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const others = all.filter((lg) => lg.league_id !== currentId);
-  if (others.length === 0) return null;
-
-  // Mobile (menu tiroir) : pas de survol → un appui déplie la liste
-  if (compact) {
-    return (
-      <div className="mt-2 pt-2 border-t border-gray-100 flex flex-col gap-0.5">
-        <button
-          onClick={() => setOpen((v) => !v)}
-          className="flex items-center justify-between text-left px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg"
-        >
-          🔁 Changer de ski club
-          <Chevron open={open} className="w-4 h-4" />
-        </button>
-        {open && (
-          <div className="pl-3 flex flex-col gap-0.5">
-            {others.map((lg) => (
-              <button
-                key={lg.league_id}
-                onClick={() => { onSelect(lg); onClose(); }}
-                className="text-left px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg"
-              >
-                🏔️ {lg.name}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // Ordinateur : une seule entrée, les autres clubs s'ouvrent au survol à droite
   return (
-    <div
-      className="relative border-t border-gray-100 mt-1 pt-1"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-    >
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center justify-between px-4 py-2 text-sm transition-colors ${
-          open ? "bg-gray-50 text-gray-900" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+    <>
+      <span
+        aria-hidden
+        className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center text-base ${
+          muted ? "bg-gray-100 opacity-40" : THEMES[theme].tile
         }`}
       >
-        🔁 Changer de ski club
-        <span className="text-gray-400" aria-hidden>›</span>
-      </button>
-      {open && (
-        // pl-1 : pont invisible entre les deux menus, pour ne pas perdre le survol
-        <div className="absolute left-full top-0 pl-1 z-50">
-          <div className="w-52 bg-white border border-gray-200 rounded-xl shadow-lg py-1">
-            {others.map((lg) => (
-              <button
-                key={lg.league_id}
-                onClick={() => { onSelect(lg); onClose(); }}
-                className="w-full text-left px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors"
-              >
-                🏔️ {lg.name}
-              </button>
-            ))}
-          </div>
-        </div>
+        {icon}
+      </span>
+      <span className="min-w-0 leading-tight">
+        <span className="block text-sm font-medium truncate">{label}</span>
+        {description && <span className={`block mt-0.5 text-xs ${muted ? "text-gray-300" : "text-gray-500"}`}>{description}</span>}
+      </span>
+    </>
+  );
+}
+
+const MENU_ROW = "w-full flex items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors";
+const MENU_PANEL = "absolute top-full left-0 mt-1 w-76 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5 z-50";
+
+/** Pages d'un coin : menu déroulant (ordinateur) et tiroir (mobile). */
+function NavList({ items, theme, onNavigate, isFutureSeason }: {
+  items: NavEntry[]; theme: ThemeKey; onNavigate: () => void; isFutureSeason: boolean;
+}) {
+  const current = activeHref(items, usePathname());
+  return (
+    <div className="flex flex-col gap-0.5">
+      {items.map(({ href, ...row }) =>
+        isFutureSeason && !OFFSEASON_ACCESSIBLE.has(href) ? (
+          <span key={href} title="Disponible à partir du 1er octobre" className={`${MENU_ROW} text-gray-400 cursor-not-allowed select-none`}>
+            <MenuRow theme={theme} {...row} muted />
+          </span>
+        ) : (
+          <Link
+            key={href}
+            href={href}
+            onClick={onNavigate}
+            aria-current={current === href ? "page" : undefined}
+            className={`${MENU_ROW} ${current === href ? THEMES[theme].item : "text-gray-800 hover:bg-gray-50"}`}
+          >
+            <MenuRow theme={theme} {...row} />
+          </Link>
+        )
       )}
     </div>
   );
 }
 
-function DropdownMenu({
-  items,
-  theme,
-  onClose,
-  isFutureSeason = false,
-  children,
+/** Ski clubs à sélectionner. */
+function ClubList({ clubs, onSelect }: { clubs: LeagueListItem[]; onSelect: (lg: LeagueListItem) => void }) {
+  return (
+    <div className="flex flex-col gap-0.5 max-h-64 overflow-y-auto">
+      {clubs.map((lg) => (
+        <button key={lg.league_id} onClick={() => onSelect(lg)} className={`${MENU_ROW} text-gray-800 hover:bg-gray-50`}>
+          <MenuRow theme="club" icon="🏔️" label={lg.name} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** "Changer de ski club" du menu du club sélectionné : les AUTRES clubs du
+ * joueur se déplient juste en dessous, au survol (ordinateur) ou à l'appui.
+ * On reste sur la page courante, qui se recharge avec le nouveau club.
+ * Rien si le joueur n'a qu'un club. */
+function SwitchClubs({
+  leagues: all, currentId, onSelect, onClose, openOnHover = false,
 }: {
-  items: { href: string; label: string }[];
+  leagues: LeagueListItem[];
+  currentId: string;
+  onSelect: (lg: LeagueListItem) => void;
+  onClose: () => void;
+  openOnHover?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const others = all.filter((lg) => lg.league_id !== currentId);
+  if (others.length === 0) return null;
+
+  return (
+    <div className="mt-1.5 pt-1.5 border-t border-gray-100">
+      <button
+        onMouseEnter={openOnHover ? () => setOpen(true) : undefined}
+        onClick={() => setOpen((v) => openOnHover || !v)}
+        aria-expanded={open}
+        className={`${MENU_ROW} justify-between text-sm text-gray-600 hover:bg-gray-50 hover:text-gray-900`}
+      >
+        🔁 Changer de ski club
+        <Chevron open={open} className="w-4 h-4 shrink-0" />
+      </button>
+      {open && <ClubList clubs={others} onSelect={(lg) => { onSelect(lg); onClose(); }} />}
+    </div>
+  );
+}
+
+function DropdownMenu({
+  items, theme, onClose, isFutureSeason = false, children,
+}: {
+  items: NavEntry[];
   theme: ThemeKey;
   onClose: () => void;
   isFutureSeason?: boolean;
   children?: React.ReactNode;
 }) {
-  const pathname = usePathname();
   return (
-    <div className="absolute top-full left-0 mt-1 w-56 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50">
-      {items.map(({ href, label }) => {
-        const blocked = isFutureSeason && !OFFSEASON_ACCESSIBLE.has(href);
-        if (blocked) {
-          return (
-            <span
-              key={href}
-              title="Disponible à partir du 1er octobre"
-              className="block px-4 py-2 text-sm text-gray-300 cursor-not-allowed select-none"
-            >
-              {label}
-            </span>
-          );
-        }
-        return (
-          <Link
-            key={href}
-            href={href}
-            onClick={onClose}
-            className={`block px-4 py-2 text-sm transition-colors ${
-              pathname === href
-                ? THEMES[theme].item
-                : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-            }`}
-          >
-            {label}
-          </Link>
-        );
-      })}
+    <div className={MENU_PANEL}>
+      <NavList items={items} theme={theme} onNavigate={onClose} isFutureSeason={isFutureSeason} />
       {children}
     </div>
   );
@@ -331,11 +331,9 @@ export default function Header() {
   const isViewingPastSeason = selected.code !== availableSeasons[0]?.code;
 
   // Coin auquel appartient la page affichée (pour le surligner)
-  const inSection = (items: { href: string }[]) =>
-    items.some(({ href }) => pathname === href || pathname.startsWith(href + "/"));
   const activeSection: ThemeKey | null =
-    inSection(NAV_PERSONAL) ? "personal"
-    : inSection(NAV_IBU) ? "ibu"
+    activeHref(NAV_PERSONAL, pathname) ? "personal"
+    : activeHref(NAV_IBU, pathname) ? "ibu"
     : pathname.startsWith("/ligue/") ? "club"
     : null;
 
@@ -449,22 +447,13 @@ export default function Header() {
                       </p>
                     </div>
                   ) : (
-                    <div className="absolute top-full left-0 mt-1 w-56 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50">
-                      {myLeagues.map((lg) => (
-                        <button
-                          key={lg.league_id}
-                          onClick={() => { selectLeague({ league_id: lg.league_id, name: lg.name }); setOpenMenu(null); }}
-                          className="w-full text-left px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors"
-                        >
-                          🏔️ {lg.name}
-                        </button>
-                      ))}
-                      <div className="border-t border-gray-100 mt-1 pt-1">
-                        <Link
-                          href="/ligues"
-                          onClick={() => setOpenMenu(null)}
-                          className="block px-4 py-2 text-xs text-violet-700 hover:bg-gray-50"
-                        >
+                    <div className={MENU_PANEL}>
+                      <ClubList
+                        clubs={myLeagues}
+                        onSelect={(lg) => { selectLeague({ league_id: lg.league_id, name: lg.name }); setOpenMenu(null); }}
+                      />
+                      <div className="mt-1.5 pt-1.5 border-t border-gray-100">
+                        <Link href="/ligues" onClick={() => setOpenMenu(null)} className={`${MENU_ROW} text-sm text-violet-700 hover:bg-gray-50`}>
                           ⚙️ Gérer mes ski clubs
                         </Link>
                       </div>
@@ -493,6 +482,7 @@ export default function Header() {
                     ? (
                       <DropdownMenu items={NAV_LEAGUE} theme="club" onClose={() => setOpenMenu(null)} isFutureSeason={isFutureSeason}>
                         <SwitchClubs
+                          openOnHover
                           leagues={myLeagues}
                           currentId={currentLeague.league_id}
                           onSelect={(lg) => selectLeague({ league_id: lg.league_id, name: lg.name })}
@@ -501,11 +491,12 @@ export default function Header() {
                       </DropdownMenu>
                     )
                     : (
-                      <div className="absolute top-full left-0 mt-1 w-64 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-50">
+                      <div className={MENU_PANEL}>
                         <p className="text-sm text-gray-500 text-center p-3">
                           📝 Remplis tes pronos pour accéder à cette vue
                         </p>
                         <SwitchClubs
+                          openOnHover
                           leagues={myLeagues}
                           currentId={currentLeague.league_id}
                           onSelect={(lg) => selectLeague({ league_id: lg.league_id, name: lg.name })}
@@ -595,24 +586,8 @@ export default function Header() {
                   onClick={() => setMobileSection(mobileSection === "personal" ? null : "personal")}
                 />
                 {mobileSection === "personal" && (
-                  <div className="mt-1 flex flex-col gap-0.5 pl-2">
-                    {NAV_PERSONAL.map(({ href, label }) => {
-                      const blocked = isFutureSeason && !OFFSEASON_ACCESSIBLE.has(href);
-                      return blocked ? (
-                        <span key={href} className="block px-3 py-2 text-sm text-gray-300 cursor-not-allowed select-none rounded-lg">
-                          {label}
-                        </span>
-                      ) : (
-                        <Link
-                          key={href}
-                          href={href}
-                          onClick={() => setDrawerOpen(false)}
-                          className={`px-3 py-2 text-sm rounded-lg ${pathname === href ? THEMES.personal.item : "text-gray-600 hover:bg-gray-50"}`}
-                        >
-                          {label}
-                        </Link>
-                      );
-                    })}
+                  <div className="mt-1">
+                    <NavList items={NAV_PERSONAL} theme="personal" onNavigate={() => setDrawerOpen(false)} isFutureSeason={isFutureSeason} />
                   </div>
                 )}
               </div>
@@ -627,24 +602,8 @@ export default function Header() {
                   onClick={() => setMobileSection(mobileSection === "ibu" ? null : "ibu")}
                 />
                 {mobileSection === "ibu" && (
-                  <div className="mt-1 flex flex-col gap-0.5 pl-2">
-                    {NAV_IBU.map(({ href, label }) => {
-                      const blocked = isFutureSeason && !OFFSEASON_ACCESSIBLE.has(href);
-                      return blocked ? (
-                        <span key={href} className="block px-3 py-2 text-sm text-gray-300 cursor-not-allowed select-none rounded-lg">
-                          {label}
-                        </span>
-                      ) : (
-                        <Link
-                          key={href}
-                          href={href}
-                          onClick={() => setDrawerOpen(false)}
-                          className={`px-3 py-2 text-sm rounded-lg ${pathname === href ? THEMES.ibu.item : "text-gray-600 hover:bg-gray-50"}`}
-                        >
-                          {label}
-                        </Link>
-                      );
-                    })}
+                  <div className="mt-1">
+                    <NavList items={NAV_IBU} theme="ibu" onNavigate={() => setDrawerOpen(false)} isFutureSeason={isFutureSeason} />
                   </div>
                 )}
               </div>
@@ -661,27 +620,15 @@ export default function Header() {
                       onClick={() => setMobileSection(mobileSection === "league" ? null : "league")}
                     />
                     {mobileSection === "league" && (
-                      <div className="mt-1 pl-2">
+                      <div className="mt-1">
                         {leagueAccessible ? (
-                          <div className="flex flex-col gap-0.5">
-                            {NAV_LEAGUE.map(({ href, label }) => (
-                              <Link
-                                key={href}
-                                href={href}
-                                onClick={() => setDrawerOpen(false)}
-                                className={`px-3 py-2 text-sm rounded-lg ${pathname === href ? THEMES.club.item : "text-gray-600 hover:bg-gray-50"}`}
-                              >
-                                {label}
-                              </Link>
-                            ))}
-                          </div>
+                          <NavList items={NAV_LEAGUE} theme="club" onNavigate={() => setDrawerOpen(false)} isFutureSeason={isFutureSeason} />
                         ) : (
                           <p className="px-3 py-2 text-sm text-gray-400 italic">
                             📝 Remplis tes pronos pour accéder à ces vues
                           </p>
                         )}
                         <SwitchClubs
-                          compact
                           leagues={myLeagues}
                           currentId={currentLeague.league_id}
                           onSelect={(lg) => selectLeague({ league_id: lg.league_id, name: lg.name })}
@@ -704,21 +651,12 @@ export default function Header() {
                       onClick={() => setMobileSection(mobileSection === "clubs" ? null : "clubs")}
                     />
                     {mobileSection === "clubs" && (
-                      <div className="mt-1 flex flex-col gap-0.5 pl-2">
-                        {myLeagues.map((lg) => (
-                          <button
-                            key={lg.league_id}
-                            onClick={() => { selectLeague({ league_id: lg.league_id, name: lg.name }); setDrawerOpen(false); }}
-                            className="text-left px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg"
-                          >
-                            🏔️ {lg.name}
-                          </button>
-                        ))}
-                        <Link
-                          href="/ligues"
-                          onClick={() => setDrawerOpen(false)}
-                          className="px-3 py-2 text-xs text-violet-700 hover:bg-gray-50 rounded-lg"
-                        >
+                      <div className="mt-1">
+                        <ClubList
+                          clubs={myLeagues}
+                          onSelect={(lg) => { selectLeague({ league_id: lg.league_id, name: lg.name }); setDrawerOpen(false); }}
+                        />
+                        <Link href="/ligues" onClick={() => setDrawerOpen(false)} className={`${MENU_ROW} text-sm text-violet-700 hover:bg-gray-50`}>
                           ⚙️ Gérer mes ski clubs
                         </Link>
                       </div>

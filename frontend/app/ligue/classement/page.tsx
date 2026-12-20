@@ -139,6 +139,19 @@ function RaceWinsModal({
 
 // ─── Composants ──────────────────────────────────────────────────────────────
 
+/** Pseudo cliquable vers le détail du score (même style que la vue Évolution). */
+function PlayerLink({ player }: { player: PlayerPoints }) {
+  return (
+    <Link
+      href={`/ligue/classement/detail?userId=${encodeURIComponent(player.user_id)}`}
+      title="Voir le détail de son score"
+      className="truncate underline decoration-gray-300 underline-offset-4 hover:decoration-current"
+    >
+      {player.username}
+    </Link>
+  );
+}
+
 const SUB_SCORES = [
   { key: "men_points",   icon: "🧔", label: "Top 5 H",       hint: SCORE_HINTS.men.hint },
   { key: "women_points", icon: "👩", label: "Top 5 F",       hint: SCORE_HINTS.women.hint },
@@ -151,7 +164,7 @@ function PodiumCard({ player, isMe }: { player: PlayerPoints; isMe: boolean }) {
     <div className={`border rounded-xl p-4 shadow-sm ${isMe ? "bg-blue-50 border-blue-200" : "bg-white border-gray-200"}`}>
       <div className="flex items-center gap-3 mb-3">
         <span className="text-3xl leading-none">{MEDALS[player.rank! - 1]}</span>
-        <span className="min-w-0 flex-1 font-bold text-gray-900 truncate">{player.username}</span>
+        <span className="min-w-0 flex-1 font-bold text-gray-900 truncate"><PlayerLink player={player} /></span>
         <span className="shrink-0 text-2xl font-bold text-blue-600 tabular-nums">
           {player.total_points} <span className="text-sm font-semibold">pts</span>
         </span>
@@ -397,6 +410,7 @@ export default function ClassementSkiClubPage() {
 
           <section className="mb-6">
             <h2 className="text-lg font-semibold text-gray-700 mb-3">📋 Tableau complet</h2>
+            <p className="text-sm text-gray-500 -mt-2 mb-3">Clique sur un pseudo pour voir le détail de son score.</p>
             {/* Même style que le classement de Mes Résultats */}
             {/* Marge sur le cadre, pas sur la zone qui défile : sinon les colonnes
                 réapparaissent à gauche de la colonne figée */}
@@ -434,7 +448,7 @@ export default function ClassementSkiClubPage() {
                         </td>
                         <td className={`${STICKY_PLAYER} left-14 py-2 px-2 ${isMe ? "bg-blue-50 font-semibold text-blue-800" : "bg-white group-hover:bg-gray-50 text-gray-700"}`}>
                           <span className="flex items-center gap-1.5 max-w-32 sm:max-w-none">
-                            <span className="truncate">{p.username}</span>
+                            <PlayerLink player={p} />
                             {isMe && <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">toi</span>}
                           </span>
                         </td>
