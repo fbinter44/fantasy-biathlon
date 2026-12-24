@@ -82,12 +82,20 @@ class IBUCurrentStandingsAPI:
             return ts is None or ts < window_end
         return ts is None or now >= ts + timedelta(minutes=LIVE_REFRESH_MINUTES)
 
-    def get_results(self, gender, discipline, top=10, force_refresh=False):
+    def get_results(self, gender, discipline, top=None, force_refresh=False):
+        """Classement IBU (top `top`, ou complet si None). Le cache garde
+        toujours le classement complet : un athlète hors top 20 a lui aussi
+        une place et des points (prono globe, voir backend/routers/score.py)."""
+        def head(df):
+            return df if top is None else df.head(top)
+
         cache_path = self.cache_path(gender, discipline)
 
         cached = self.read_cache(gender, discipline)
         cached_df = cached["standings"] if cached else None
         cache_timestamp = cached.get("timestamp") if cached else None
+        # Cache écrit avant qu'on garde le classement complet (top 20 seulement)
+        partial = cached is not None and not cached.get("full")
 
         # Récupérer la dernière course terminée via IBUClient
         last_race_end = self.client.get_last_race_end()
@@ -96,9 +104,10 @@ class IBUCurrentStandingsAPI:
         if (
             not force_refresh
             and cached_df is not None
+            and not partial
             and not self.should_refresh_cache(gender, discipline, cached)
         ):
-            return cached_df
+            return head(cached_df)
 
         # Sinon → API
         url = self._build_url(gender, discipline)
@@ -107,9 +116,9 @@ class IBUCurrentStandingsAPI:
             # IBU indisponible → classement en cache (même en retard), ou vide
             # au tout premier chargement ; nouvelle tentative plus tard.
             if cached_df is not None:
-                return cached_df
+                return head(cached_df)
             return pd.DataFrame(columns=["id", "rank", "name", "nation", "points"])
-        rows = (data.get("Rows") or [])[:top]
+        rows = data.get("Rows") or []
 
         df = pd.DataFrame({
             "id": [r["IBUId"] for r in rows],
@@ -124,6 +133,7 @@ class IBUCurrentStandingsAPI:
             "timestamp": datetime.now(timezone.utc),
             # Nombre de courses intégrées par l'IBU (0 si pas encore de course)
             "race_count": (data.get("RaceCount") or 0) if rows else 0,
+            "full": True,
         })
 
         # Mise à jour du fichier de json qui stocke les dates de mise à jour des classements
@@ -137,4 +147,4 @@ class IBUCurrentStandingsAPI:
             state["results_version"] += 1
             json.dump(state, open(state_file, "w"))
 
-        return df
+        return head(df)

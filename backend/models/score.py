@@ -28,6 +28,11 @@ class GlobeScoreDetail(BaseModel):
     actual_leader_name: Optional[str]
     points: int
     correct: bool
+    # Place et points IBU du biathlète pronostiqué dans le classement de la
+    # discipline (None : pas encore de points), et points du leader
+    predicted_rank: Optional[int] = None
+    predicted_points: Optional[int] = None
+    leader_points: Optional[int] = None
 
 
 class RaceScoreDetail(BaseModel):

@@ -16,18 +16,23 @@ class IBUCurrentStandings:
         self.pursuit = None
         self.individual = None
         self.mass_start = None
+        # Classements complets, par attribut (general, sprint…) : les attributs
+        # ci-dessus s'arrêtent au top 20, utilisé partout ailleurs
+        self.full = {}
 
         self._api = IBUCurrentStandingsAPI(season_code, client=client)
 
     def load_all(self):
         """
-        Charge les standings top 10 pour toutes les disciplines.
+        Charge les standings de toutes les disciplines (top 20 + complets).
         """
-        self.general = self._api.get_results(self.gender, "General", top=20)
-        self.sprint = self._api.get_results(self.gender, "Sprint", top=20)
-        self.pursuit = self._api.get_results(self.gender, "Pursuit", top=20)
-        self.individual = self._api.get_results(self.gender, "Individual", top=20)
-        self.mass_start = self._api.get_results(self.gender, "Mass Start", top=20)
+        for attr, discipline in [
+            ("general", "General"), ("sprint", "Sprint"), ("pursuit", "Pursuit"),
+            ("individual", "Individual"), ("mass_start", "Mass Start"),
+        ]:
+            df = self._api.get_results(self.gender, discipline)
+            self.full[attr] = df
+            setattr(self, attr, df.head(20))
 
     def __repr__(self):
         return f"<BiathlonStandings {self.gender} {self.season_code}>"

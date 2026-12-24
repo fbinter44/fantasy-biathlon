@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
 import { classement, leagues, PlayerPoints } from "@/lib/api";
@@ -200,6 +201,15 @@ export default function MesResultatsPage() {
                 </div>
               ))}
             </div>
+
+            {user && (
+              <Link
+                href={"/ligue/classement/detail?userId=" + encodeURIComponent(user.user_id) + "&from=mes-resultats"}
+                className={"mt-4 inline-flex items-center gap-1.5 " + PILL_BUTTON}
+              >
+                🔍 Voir le détail de mes points
+              </Link>
+            )}
 
             <ScoreExplainer className="mt-4 bg-white/70" />
           </section>

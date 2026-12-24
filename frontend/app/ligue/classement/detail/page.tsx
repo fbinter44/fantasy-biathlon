@@ -130,9 +130,10 @@ function Comparison({ data, me }: { data: ScoreBreakdown; me: PlayerPoints }) {
   );
 }
 
-function Summary({ data, ranking, nbMembers, me, isSelf, comparing, onToggleCompare }: {
-  data: ScoreBreakdown; ranking: PlayerPoints[]; nbMembers: number; me: PlayerPoints | undefined;
-  isSelf: boolean; comparing: boolean; onToggleCompare: () => void;
+function Summary({ data, ranking, nbMembers, scope, me, isSelf, comparing, onToggleCompare }: {
+  data: ScoreBreakdown; ranking: PlayerPoints[]; nbMembers: number;
+  scope: string; // précise le classement du rang, ex. " au général" sans ski club
+  me: PlayerPoints | undefined; isSelf: boolean; comparing: boolean; onToggleCompare: () => void;
 }) {
   const rank = ranking.find((p) => p.user_id === data.user_id)?.rank;
   const unranked = nbMembers - ranking.length;
@@ -146,7 +147,7 @@ function Summary({ data, ranking, nbMembers, me, isSelf, comparing, onToggleComp
           </h2>
           {rank && (
             <p className="text-sm text-gray-500">
-              {ordinal(rank)} sur {ranking.length}{unranked > 0 && ` · ${unranked} sans pronos`}
+              {ordinal(rank)} sur {ranking.length}{scope}{unranked > 0 && ` · ${unranked} sans pronos`}
             </p>
           )}
         </div>
@@ -228,6 +229,23 @@ function Top5Card({ title, total, athletes, seasonStarted }: {
 
 // ── Petits globes ─────────────────────────────────────────
 
+/** Place actuelle du prono dans la discipline et retard sur le leader. */
+function GlobeGap({ globe }: { globe: GlobeScoreDetail }) {
+  if (globe.predicted_rank === undefined) return null; // backend pas encore à jour
+  if (!globe.predicted_rank) {
+    return <span className="block text-xs text-gray-500">Pas encore de points</span>;
+  }
+  const gap = globe.leader_points != null && globe.predicted_points != null
+    ? globe.leader_points - globe.predicted_points
+    : null;
+  return (
+    <span className="block text-xs text-gray-600">
+      <span className="font-semibold">{ordinal(globe.predicted_rank)}</span>
+      {gap !== null && <> · {gap === 0 ? "à égalité avec le leader" : "à " + gap + " pt" + (gap > 1 ? "s" : "") + " du leader"}</>}
+    </span>
+  );
+}
+
 function GlobesCard({ globes, total, isSelf }: { globes: GlobeScoreDetail[]; total: number; isSelf: boolean }) {
   const disciplines = [...new Set(globes.map((g) => g.discipline))];
   return (
@@ -249,7 +267,10 @@ function GlobesCard({ globes, total, isSelf }: { globes: GlobeScoreDetail[]; tot
                       {g.correct ? (
                         <span className="block text-xs font-semibold text-green-600">Actuellement leader</span>
                       ) : g.actual_leader_name && (
-                        <span className="block text-xs text-gray-500 truncate">Leader : {g.actual_leader_name}</span>
+                        <>
+                          <GlobeGap globe={g} />
+                          <span className="block text-xs text-gray-400 truncate">Leader : {g.actual_leader_name}</span>
+                        </>
                       )}
                     </span>
                     <Points value={g.points} />
@@ -336,7 +357,10 @@ function DetailScoreContent() {
   const { user, loading: authLoading, currentLeague } = useAuth();
   const { selected } = useSeason();
   const router = useRouter();
-  const urlUserId = useSearchParams().get("userId");
+  const searchParams = useSearchParams();
+  const urlUserId = searchParams.get("userId");
+  // Arrivé depuis Mes Résultats : le retour y ramène
+  const fromResults = searchParams.get("from") === "mes-resultats";
 
   const leagueId = currentLeague?.league_id;
   const clubKey = `${leagueId}-${selected.code}`;
@@ -344,12 +368,17 @@ function DetailScoreContent() {
   const [result, setResult] = useState<{ key: string; data: ScoreBreakdown | null; error: string } | null>(null);
   const [comparing, setComparing] = useState(false);
 
-  // Membres + classement du club
+  // Membres + classement du club. Sans club : mon détail seul, classé au général
   useEffect(() => {
     if (authLoading) return;
     if (!user) { router.push("/login"); return; }
-    if (!leagueId) return;
     let cancelled = false;
+    if (!leagueId) {
+      classement.global(selected.code)
+        .catch(() => [] as PlayerPoints[])
+        .then((ranking) => { if (!cancelled) setClub({ key: clubKey, members: [], ranking, error: "" }); });
+      return () => { cancelled = true; };
+    }
     Promise.all([
       leagues.get(leagueId, user.token),
       // Sans classement, la page reste utilisable : pas de rang ni de comparaison
@@ -388,7 +417,9 @@ function DetailScoreContent() {
 
   return (
     <main className="max-w-7xl mx-auto px-4 py-8">
-      <BackLink href="/ligue/classement" label="Classement du Ski Club" />
+      {fromResults || !currentLeague
+        ? <BackLink href="/mes-resultats" label="Mes Résultats" />
+        : <BackLink href="/ligue/classement" label="Classement du Ski Club" />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-4 mb-6">
         <h1 className="text-2xl font-bold text-gray-900">🔍 Détail des scores</h1>
         {currentLeague && (
@@ -398,19 +429,21 @@ function DetailScoreContent() {
         )}
       </div>
 
-      {!currentLeague ? (
-        <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl text-blue-900 text-sm">
-          ℹ️ Sélectionne un ski club pour voir le détail des scores de ses membres.
-        </div>
-      ) : (
-        <>
+      {!currentLeague && (
+        <p className="mb-4 text-sm text-gray-500">
+          ℹ️ Sans ski club, tu vois ton propre détail. Rejoins un ski club pour voir aussi celui des autres membres.
+        </p>
+      )}
           {loadedClub && loadedClub.members.length > 0 && (
             <PlayerPicker
               members={loadedClub.members}
               ranking={loadedClub.ranking}
               selectedId={selectedId}
               myUserId={user.user_id}
-              onSelect={(id) => router.replace(`${PAGE}?userId=${encodeURIComponent(id)}`, { scroll: false })}
+              onSelect={(id) => router.replace(
+                `${PAGE}?userId=${encodeURIComponent(id)}${fromResults ? "&from=mes-resultats" : ""}`,
+                { scroll: false },
+              )}
             />
           )}
 
@@ -432,7 +465,8 @@ function DetailScoreContent() {
               <Summary
                 data={data}
                 ranking={loadedClub.ranking}
-                nbMembers={loadedClub.members.length}
+                nbMembers={currentLeague ? loadedClub.members.length : loadedClub.ranking.length}
+                scope={currentLeague ? "" : " au général"}
                 me={loadedClub.ranking.find((p) => p.user_id === user.user_id)}
                 isSelf={isSelf}
                 comparing={comparing}
@@ -452,8 +486,6 @@ function DetailScoreContent() {
               <RacesCard key={data.user_id} races={data.races} total={data.race_points} isSelf={isSelf} seasonStarted={data.season_started} />
             </>
           )}
-        </>
-      )}
     </main>
   );
 }

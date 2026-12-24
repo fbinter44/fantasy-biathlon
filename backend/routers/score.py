@@ -97,6 +97,12 @@ def _build_athlete_details(
     return details, total
 
 
+def _int(value) -> int | None:
+    """Rang ou points IBU ("12", "=3" en cas d'égalité) → entier, None sinon."""
+    digits = str(value).lstrip("=").strip()
+    return int(digits) if digits.isdigit() else None
+
+
 def _build_globe_details(
     bet,
     standings_men,
@@ -109,18 +115,25 @@ def _build_globe_details(
         if bet_glob is None:
             continue
         for gender, predicted_ibu, df_st in [
-            ("Men",   bet_glob.winner_men,   getattr(standings_men,  disc_key, None)),
-            ("Women", bet_glob.winner_women, getattr(standings_women, disc_key, None)),
+            # Classement complet : le prono peut être loin du top 20
+            ("Men",   bet_glob.winner_men,   standings_men.full.get(disc_key)),
+            ("Women", bet_glob.winner_women, standings_women.full.get(disc_key)),
         ]:
             if not predicted_ibu:
                 continue
             actual_leader_ibu = None
             actual_leader_name = None
+            leader_points = predicted_rank = predicted_points = None
             if df_st is not None and not df_st.empty:
                 leader_row = df_st[df_st["rank"] == "1"]
                 if not leader_row.empty:
                     actual_leader_ibu = str(leader_row.iloc[0]["id"])
                     actual_leader_name = _athlete_name(actual_leader_ibu)
+                    leader_points = _int(leader_row.iloc[0]["points"])
+                pick_row = df_st[df_st["id"] == predicted_ibu]
+                if not pick_row.empty:
+                    predicted_rank = _int(pick_row.iloc[0]["rank"])
+                    predicted_points = _int(pick_row.iloc[0]["points"])
             correct = (predicted_ibu == actual_leader_ibu) if actual_leader_ibu else False
             pts = 50 if correct else 0
             total += pts
@@ -134,6 +147,9 @@ def _build_globe_details(
                 actual_leader_name=actual_leader_name,
                 points=pts,
                 correct=correct,
+                predicted_rank=predicted_rank,
+                predicted_points=predicted_points,
+                leader_points=leader_points,
             ))
     return details, total
 
@@ -275,5 +291,6 @@ def get_score_breakdown(
     # faire bouger ce calcul. Le username est quand même inclus dans
     # l'empreinte : rien d'autre ne force un recalcul quand un joueur change
     # juste de pseudo, et `username` est renvoyé par ScoreBreakdown.
-    seed = [f"{user_id}:{user['username']}"]
+    # "v2" : ajout de la place et de l'écart des pronos globes (anciens caches à recalculer)
+    seed = [f"{user_id}:{user['username']}", "v2"]
     return get_or_compute(f"score_{user_id}_{s}.pkl", client, seed, compute)

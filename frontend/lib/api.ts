@@ -399,6 +399,11 @@ export interface GlobeScoreDetail {
   actual_leader_name: string | null;
   points: number;
   correct: boolean;
+  // Place et points IBU du prono dans la discipline (null : pas encore de
+  // points), et points du leader. Absents d'un backend pas encore à jour.
+  predicted_rank?: number | null;
+  predicted_points?: number | null;
+  leader_points?: number | null;
 }
 
 export interface RaceScoreDetail {
