@@ -3,11 +3,52 @@
 from types import SimpleNamespace
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from pywebpush import WebPushException
 
+from backend.config import Settings
 from backend.services import push
 
-SETTINGS = SimpleNamespace(vapid_public_key="pub", vapid_private_key="priv", vapid_subject="mailto:test@example.com")
+
+def _key_pair() -> tuple[str, str]:
+    """Paire VAPID au format de `npx web-push generate-vapid-keys` (privée, publique)."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    private = push._b64url_encode(key.private_numbers().private_value.to_bytes(32, "big"))
+    public = push._b64url_encode(key.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint,
+    ))
+    return private, public
+
+
+PRIVATE, PUBLIC = _key_pair()
+SETTINGS = SimpleNamespace(vapid_public_key=PUBLIC, vapid_private_key=PRIVATE, vapid_subject="mailto:test@example.com")
+
+
+def test_valid_key_pair():
+    assert len(PRIVATE) == 43 and len(PUBLIC) == 87
+    assert push.vapid_problem(SETTINGS) is None
+
+
+def test_swapped_keys_are_detected():
+    problem = push.vapid_problem(SimpleNamespace(vapid_public_key=PRIVATE, vapid_private_key=PUBLIC))
+    assert "inversées" in problem
+
+
+def test_keys_from_two_pairs_are_detected():
+    other_private, _ = _key_pair()
+    problem = push.vapid_problem(SimpleNamespace(vapid_public_key=PUBLIC, vapid_private_key=other_private))
+    assert "même paire" in problem
+
+
+def test_badly_copied_key_is_detected():
+    problem = push.vapid_problem(SimpleNamespace(vapid_public_key=PUBLIC, vapid_private_key=PRIVATE[:-3]))
+    assert "43" in problem
+
+
+def test_quotes_and_spaces_around_keys_are_ignored():
+    settings = Settings(vapid_private_key=f' "{PRIVATE}" \n', vapid_public_key=f"'{PUBLIC}' ")
+    assert settings.vapid_private_key == PRIVATE and settings.vapid_public_key == PUBLIC
 
 
 @pytest.mark.parametrize("endpoint", [

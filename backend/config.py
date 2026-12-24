@@ -5,7 +5,7 @@ Lit les variables depuis le fichier .env à la racine du projet.
 Créer un .env local (non versionné) avec les valeurs ci-dessous.
 """
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
 
@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     # Contact transmis aux services de notification (Google, Apple…) en cas de souci
     vapid_subject: str = "mailto:support@clean-shot.app"
+
+    @field_validator("vapid_public_key", "vapid_private_key", mode="before")
+    @classmethod
+    def _clean_vapid_key(cls, value):
+        """Espaces, retours à la ligne et guillemets collés avec la clé (copier-coller)."""
+        return value.strip().strip("\"'").strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _resolve_season_code(self) -> "Settings":

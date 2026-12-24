@@ -22,6 +22,7 @@ from backend.config import get_settings
 from backend.rate_limit import limiter
 from backend.routers import auth, standings, pronostics, classement, leagues, athletes, calendar, race_pronostics, score, admin, notifications
 from backend.services import db
+from backend.services.push import vapid_problem
 from core.ibu.client import IBUClient
 
 _logger = logging.getLogger("uvicorn.error")  # logger déjà branché sur la sortie par uvicorn
@@ -52,6 +53,10 @@ def _warm_up() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Clés de notification mal copiées : on le dit tout de suite dans les logs
+    problem = vapid_problem(get_settings())
+    if problem:
+        _logger.error("🔔 Notifications push : %s", problem)
     if os.getenv("WARMUP_ON_STARTUP", "1") != "0":
         threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     yield
