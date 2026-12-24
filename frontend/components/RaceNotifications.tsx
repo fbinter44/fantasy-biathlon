@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
 import { calendar, DataStatus, invalidateApiCache, LiveRace, RecentResult } from "@/lib/api";
+import InstallPrompt from "@/components/InstallPrompt";
 
 const GENDER_LABEL: Record<string, string> = { Men: "H", Women: "F" };
 const SEEN_RESULTS_KEY = "seenOfficialResults";
@@ -48,15 +49,15 @@ export default function RaceNotifications() {
     return () => { cancelled = true; clearInterval(id); };
   }, [user, defaultSeason.code]);
 
-  if (!user || !status) return null;
+  if (!user) return null;
 
   const canSeeClub = !!currentLeague && hasPronos;
-  const live = status.live ?? [];
-  const newResults = (status.recent_results ?? []).filter((r) => !seen.includes(r.race_id));
+  const live = status?.live ?? [];
+  const newResults = (status?.recent_results ?? []).filter((r) => !seen.includes(r.race_id));
 
   function markSeen() {
     // On ne garde que les courses encore dans la fenêtre, pour ne pas faire grossir la liste
-    const recentIds = (status!.recent_results ?? []).map((r) => r.race_id);
+    const recentIds = (status?.recent_results ?? []).map((r) => r.race_id);
     const next = [...new Set([...seen.filter((id) => recentIds.includes(id)), ...recentIds])];
     localStorage.setItem(SEEN_RESULTS_KEY, JSON.stringify(next));
     setSeen(next);
@@ -68,6 +69,8 @@ export default function RaceNotifications() {
       {newResults.length > 0 && (
         <ResultsSheet results={newResults} canSeeClub={canSeeClub} onClose={markSeen} />
       )}
+      {/* Proposition d'installation : jamais en même temps que les nouveaux résultats */}
+      {newResults.length === 0 && <InstallPrompt />}
     </>
   );
 }

@@ -1,6 +1,28 @@
 "use client";
 
-import { promptInstall, useInstallState } from "@/lib/install";
+import { promptInstall, useInstallState, type InstallState } from "@/lib/install";
+
+/** Marche à suivre selon l'appareil (iPhone, ou installation depuis le menu du navigateur). */
+export function InstallSteps({ state, className = "" }: { state: InstallState; className?: string }) {
+  if (state === "ios") return (
+    <ol className={`space-y-1.5 text-sm text-gray-700 list-decimal list-inside ${className}`}>
+      <li>Ouvre clean-shot.app dans <strong>Safari</strong>.</li>
+      <li>Touche le bouton <strong>Partager</strong> (le carré avec une flèche vers le haut).</li>
+      <li>Choisis <strong>Sur l&apos;écran d&apos;accueil</strong>, puis <strong>Ajouter</strong>.</li>
+    </ol>
+  );
+  if (state === "manual") return (
+    <p className={`text-sm text-gray-700 ${className}`}>
+      Dans le menu de ton navigateur, choisis <strong>Installer l&apos;application</strong> ou{" "}
+      <strong>Ajouter à l&apos;écran d&apos;accueil</strong>. Sur ordinateur, Chrome et Edge affichent aussi une
+      icône d&apos;installation dans la barre d&apos;adresse.
+    </p>
+  );
+  return null;
+}
+
+export const INSTALL_BUTTON =
+  "inline-flex items-center justify-center gap-1.5 rounded-full bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-sky-700";
 
 /** Carte "Installer l'appli" de Mon Compte, adaptée à l'appareil. */
 export default function InstallAppCard() {
@@ -22,29 +44,11 @@ export default function InstallAppCard() {
       </div>
 
       {state === "prompt" && (
-        <button
-          onClick={() => { promptInstall(); }}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-sky-700"
-        >
+        <button onClick={() => { promptInstall(); }} className={`mt-4 ${INSTALL_BUTTON}`}>
           Installer l&apos;appli
         </button>
       )}
-
-      {state === "ios" && (
-        <ol className="mt-4 space-y-1.5 text-sm text-gray-700 list-decimal list-inside">
-          <li>Ouvre clean-shot.app dans <strong>Safari</strong>.</li>
-          <li>Touche le bouton <strong>Partager</strong> (le carré avec une flèche vers le haut).</li>
-          <li>Choisis <strong>Sur l&apos;écran d&apos;accueil</strong>, puis <strong>Ajouter</strong>.</li>
-        </ol>
-      )}
-
-      {state === "manual" && (
-        <p className="mt-4 text-sm text-gray-700">
-          Dans le menu de ton navigateur, choisis <strong>Installer l&apos;application</strong> ou{" "}
-          <strong>Ajouter à l&apos;écran d&apos;accueil</strong>. Sur ordinateur, Chrome et Edge affichent aussi une
-          icône d&apos;installation dans la barre d&apos;adresse.
-        </p>
-      )}
+      <InstallSteps state={state} className="mt-4" />
     </section>
   );
 }

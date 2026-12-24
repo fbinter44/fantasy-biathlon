@@ -40,6 +40,11 @@ export function isIOS(): boolean {
   return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 }
 
+/** Téléphone ou tablette (écran tactile comme pointeur principal). */
+export function isMobile(): boolean {
+  return isIOS() || window.matchMedia("(pointer: coarse)").matches;
+}
+
 export function startInstallWatch(): void {
   if (watching) return;
   watching = true;
