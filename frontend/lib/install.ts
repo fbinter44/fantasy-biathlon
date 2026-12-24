@@ -13,13 +13,35 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 /**
- * - installed : ouverte depuis l'écran d'accueil, ou installée à l'instant ;
+ * - installed : ouverte depuis l'écran d'accueil, installée à l'instant, ou
+ *               déjà installée sur cet appareil (voir INSTALLED_KEY) ;
  * - prompt    : le navigateur propose l'installation en un clic ;
  * - ios       : iPhone / iPad, installation manuelle depuis Safari ;
  * - manual    : autres navigateurs, installation depuis leur menu ;
  * - unknown   : rendu serveur, avant de connaître l'appareil.
  */
 export type InstallState = "installed" | "prompt" | "ios" | "manual" | "unknown";
+
+/**
+ * Mémoire "appli installée sur cet appareil". Dans un onglet normal, le
+ * navigateur ne dit pas au site que l'appli est installée : on le note quand
+ * elle s'installe ou s'ouvre en plein écran. Le navigateur et l'appli partagent
+ * ce stockage sur ordinateur et sur Android (pas sur iPhone, mais Safari n'y
+ * affiche de toute façon que la marche à suivre). Effacé si le navigateur
+ * repropose l'installation, c'est-à-dire si l'appli a été désinstallée.
+ */
+const INSTALLED_KEY = "appInstalled";
+
+function rememberInstalled(installed: boolean) {
+  try {
+    if (installed) localStorage.setItem(INSTALLED_KEY, "1");
+    else localStorage.removeItem(INSTALLED_KEY);
+  } catch { /* stockage indisponible (navigation privée stricte) : sans gravité */ }
+}
+
+function rememberedInstalled(): boolean {
+  try { return localStorage.getItem(INSTALLED_KEY) === "1"; } catch { return false; }
+}
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let justInstalled = false;
@@ -48,14 +70,17 @@ export function isMobile(): boolean {
 export function startInstallWatch(): void {
   if (watching) return;
   watching = true;
+  if (isStandalone()) rememberInstalled(true);
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault(); // pas de bandeau du navigateur : on propose le bouton dans Mon Compte
     deferredPrompt = e as BeforeInstallPromptEvent;
+    rememberInstalled(false); // proposée à nouveau : l'appli n'est plus installée
     notify();
   });
   window.addEventListener("appinstalled", () => {
     deferredPrompt = null;
     justInstalled = true;
+    rememberInstalled(true);
     notify();
   });
 }
@@ -63,6 +88,7 @@ export function startInstallWatch(): void {
 function snapshot(): InstallState {
   if (justInstalled || isStandalone()) return "installed";
   if (deferredPrompt) return "prompt";
+  if (rememberedInstalled()) return "installed";
   return isIOS() ? "ios" : "manual";
 }
 
