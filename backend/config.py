@@ -45,6 +45,14 @@ class Settings(BaseSettings):
     # juste une liste en config, vérifiée sur le compte JWT déjà connecté.
     admin_usernames: str = ""
 
+    # Notifications push (Web Push / VAPID). Paire de clés générée une fois
+    # (npx web-push generate-vapid-keys) ; vides = notifications désactivées.
+    # La clé privée ne doit jamais quitter le serveur (ni git, ni le frontend).
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    # Contact transmis aux services de notification (Google, Apple…) en cas de souci
+    vapid_subject: str = "mailto:support@clean-shot.app"
+
     @model_validator(mode="after")
     def _resolve_season_code(self) -> "Settings":
         if not self.ibu_season_code:

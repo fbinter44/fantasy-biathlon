@@ -57,13 +57,14 @@ tests/
 
 **Entry point**: `backend/main.py` — FastAPI app with CORS middleware.
 
-**Routers**: `auth`, `pronostics`, `classement`, `leagues`, `standings`, `athletes`
+**Routers**: `auth`, `pronostics`, `classement`, `leagues`, `standings`, `athletes`, `calendar`, `race_pronostics`, `score`, `admin`, `notifications`
 
 **Config** (`backend/config.py`): `pydantic-settings` reads from `.env`. Key vars:
 - `DATABASE_URL` — PostgreSQL connection string (Supabase session pooler)
 - `JWT_SECRET` — token signing key
 - `BREVO_API_KEY` / `BREVO_SENDER` — transactional email (account activation, password reset)
 - `FRONTEND_URL` — base URL used in the activation link (default `https://clean-shot.app`; set `http://localhost:3000` locally)
+- `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — Web Push keys (generated once with `npx web-push generate-vapid-keys`; empty = notifications disabled). Never change them once players have subscribed: every subscription would break. The private key must stay server-side. Sending: `backend/services/push.py` (only known push-service hosts are accepted), display: `frontend/public/sw.js`.
 - `IBU_SEASON_CODE` — optional; when unset, computed automatically from the date via `current_ibu_season_code()` (`utils/biathlon_data.py`), which switches on Nov 1st and mirrors `computeCurrentSeason()` in `frontend/lib/season.ts`. Set explicitly only to force a specific season (tests, emergency rollback).
 
 **DB service** (`backend/services/db.py`): `psycopg2.ThreadedConnectionPool` singleton. Appends `?sslmode=require` if not present. All DB functions take `Settings` as a parameter (injected via FastAPI dependency).

@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
 import { auth, classement, leagues, UserPublic } from "@/lib/api";
 import InstallAppCard from "@/components/InstallAppCard";
+import NotificationsCard from "@/components/NotificationsCard";
 
 // Valeur envoyée dans l'e-mail de feedback → libellé + style de la pastille
 const FEEDBACK_TYPES = [
@@ -238,6 +239,7 @@ export default function ComptePage() {
       </section>
 
       <InstallAppCard />
+      {user && <NotificationsCard token={user.token} />}
 
       <div className="grid gap-6 md:grid-cols-2 md:items-start">
         {/* ── Sécurité ───────────────────────────────────────── */}

@@ -375,3 +375,76 @@ def delete_race_pronostic(user_id: str, race_id: str, settings: Settings, season
                 "DELETE FROM race_pronostics WHERE user_id = %s AND race_id = %s AND season = %s",
                 (user_id, race_id, season),
             )
+
+
+# ─── Notifications push ───────────────────────────────────────────────────────
+
+def get_push_subscriptions(user_id: str, settings: Settings) -> list[dict]:
+    with _conn(settings) as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = %s",
+                (user_id,),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+
+def upsert_push_subscription(
+    user_id: str, endpoint: str, p256dh: str, auth: str, user_agent: str, settings: Settings,
+) -> None:
+    """Un appareil = un endpoint. S'il change de compte (déconnexion puis
+    connexion d'un autre joueur), l'abonnement passe au nouveau compte."""
+    with _conn(settings) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, user_agent)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (endpoint) DO UPDATE SET
+                    user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh,
+                    auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent
+                """,
+                (endpoint, user_id, p256dh, auth, user_agent),
+            )
+
+
+def delete_push_subscription(endpoint: str, settings: Settings, user_id: str | None = None) -> None:
+    """Supprime un abonnement ; avec user_id, seulement s'il appartient au joueur."""
+    with _conn(settings) as conn:
+        with conn.cursor() as cur:
+            if user_id is None:
+                cur.execute("DELETE FROM push_subscriptions WHERE endpoint = %s", (endpoint,))
+            else:
+                cur.execute(
+                    "DELETE FROM push_subscriptions WHERE endpoint = %s AND user_id = %s",
+                    (endpoint, user_id),
+                )
+
+
+_PREF_COLUMNS = ("race_reminder", "race_start", "results", "weekend_recap", "season_deadline")
+
+
+def get_notification_prefs(user_id: str, settings: Settings) -> dict | None:
+    with _conn(settings) as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                f"SELECT {', '.join(_PREF_COLUMNS)} FROM notification_prefs WHERE user_id = %s",
+                (user_id,),
+            )
+            row = cur.fetchone()
+            return dict(row) if row else None
+
+
+def upsert_notification_prefs(user_id: str, prefs: dict, settings: Settings) -> None:
+    values = [bool(prefs[c]) for c in _PREF_COLUMNS]
+    with _conn(settings) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                INSERT INTO notification_prefs (user_id, {', '.join(_PREF_COLUMNS)})
+                VALUES (%s, {', '.join(['%s'] * len(_PREF_COLUMNS))})
+                ON CONFLICT (user_id) DO UPDATE SET
+                    {', '.join(f'{c} = EXCLUDED.{c}' for c in _PREF_COLUMNS)}
+                """,
+                (user_id, *values),
+            )

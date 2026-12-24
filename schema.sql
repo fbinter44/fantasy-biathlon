@@ -60,3 +60,32 @@ CREATE TABLE IF NOT EXISTS race_pronostics (
 -- ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT FALSE;
 -- ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_token TEXT DEFAULT '';
 -- ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_expires BIGINT DEFAULT 0;
+
+-- ─── Notifications push (à exécuter sur une base existante aussi) ────────────
+-- Un appareil abonné = un endpoint (adresse d'envoi chez le service de
+-- notifications du navigateur). Supprimés avec le compte.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint   TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    p256dh     TEXT NOT NULL,
+    auth       TEXT NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS push_subscriptions_user_id_idx ON push_subscriptions (user_id);
+
+-- Préférences, valables sur tous les appareils du joueur. Pas de ligne = valeurs
+-- par défaut (backend/models/notifications.py).
+CREATE TABLE IF NOT EXISTS notification_prefs (
+    user_id         TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    race_reminder   BOOLEAN NOT NULL DEFAULT TRUE,
+    race_start      BOOLEAN NOT NULL DEFAULT FALSE,
+    results         BOOLEAN NOT NULL DEFAULT TRUE,
+    weekend_recap   BOOLEAN NOT NULL DEFAULT TRUE,
+    season_deadline BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- RLS activée sans aucune règle : l'API publique de Supabase (clé anon) n'y a
+-- aucun accès ; seul le backend, connecté en direct à Postgres, les lit.
+ALTER TABLE push_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notification_prefs ENABLE ROW LEVEL SECURITY;

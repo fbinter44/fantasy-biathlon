@@ -20,7 +20,7 @@ from slowapi.errors import RateLimitExceeded
 
 from backend.config import get_settings
 from backend.rate_limit import limiter
-from backend.routers import auth, standings, pronostics, classement, leagues, athletes, calendar, race_pronostics, score, admin
+from backend.routers import auth, standings, pronostics, classement, leagues, athletes, calendar, race_pronostics, score, admin, notifications
 from backend.services import db
 from core.ibu.client import IBUClient
 
@@ -129,6 +129,7 @@ app.include_router(calendar.router)
 app.include_router(race_pronostics.router)
 app.include_router(score.router)
 app.include_router(admin.router)
+app.include_router(notifications.router)
 
 
 @app.get("/", tags=["health"])

@@ -1,10 +1,23 @@
 "use client";
 
 import { useEffect } from "react";
+import { useAuth } from "@/context/AuthContext";
 import { startInstallWatch } from "@/lib/install";
+import { syncPush } from "@/lib/push";
 
-/** Enregistre le service worker (appli installable) et capte la proposition d'installation. */
+/**
+ * Enregistre le service worker (appli installable, notifications), capte la
+ * proposition d'installation, et resynchronise l'abonnement aux notifications
+ * de l'appareil avec le compte connecté.
+ */
 export default function ServiceWorkerSetup() {
+  const { user } = useAuth();
+  const token = user?.token;
+
+  useEffect(() => {
+    if (token) syncPush(token);
+  }, [token]);
+
   useEffect(() => {
     startInstallWatch();
     if (!("serviceWorker" in navigator)) return;

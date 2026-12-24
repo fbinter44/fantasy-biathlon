@@ -465,6 +465,55 @@ export const classement = {
     cachedRequest<VenueEvolution[]>(`/classement/evolution${season ? `?season=${season}` : ""}`, 2 * MINUTE),
 };
 
+// --- Notifications push ---
+
+export interface NotificationPrefs {
+  race_reminder: boolean;   // course dans 1 h et pas de prono
+  race_start: boolean;      // départ d'une course pronostiquée
+  results: boolean;         // résultats officiels
+  weekend_recap: boolean;   // récap du week-end des ski clubs
+  season_deadline: boolean; // date limite des pronos saison
+}
+
+export interface NotificationSettings {
+  vapid_public_key: string; // vide = notifications pas configurées sur le serveur
+  prefs: NotificationPrefs;
+}
+
+export interface PushSubscriptionBody {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+export const notifications = {
+  settings: (token: string) =>
+    request<NotificationSettings>("/notifications", { headers: authHeaders(token) }),
+
+  updatePrefs: (prefs: NotificationPrefs, token: string) =>
+    request<NotificationPrefs>("/notifications/prefs", {
+      method: "PUT",
+      headers: authHeaders(token),
+      body: JSON.stringify(prefs),
+    }),
+
+  subscribe: (body: PushSubscriptionBody, token: string) =>
+    request<void>("/notifications/subscription", {
+      method: "PUT",
+      headers: authHeaders(token),
+      body: JSON.stringify(body),
+    }),
+
+  unsubscribe: (endpoint: string, token: string) =>
+    request<void>("/notifications/subscription", {
+      method: "DELETE",
+      headers: authHeaders(token),
+      body: JSON.stringify({ endpoint }),
+    }),
+
+  test: (token: string) =>
+    request<{ sent: number }>("/notifications/test", { method: "POST", headers: authHeaders(token) }),
+};
+
 // --- Calendrier & Résultats ---
 
 // a_venir → en_cours (en direct) → provisoire (résultats publiés, pas encore

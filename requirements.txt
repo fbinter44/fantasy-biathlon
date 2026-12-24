@@ -9,6 +9,7 @@ slowapi                       # Rate limiting (auth)
 psycopg2-binary              # PostgreSQL
 bcrypt
 requests
+pywebpush                    # Notifications push (Web Push / VAPID)
 
 # Data / IBU core
 pandas

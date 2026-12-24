@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { invalidateApiCache } from "@/lib/api";
+import { disablePush } from "@/lib/push";
 
 interface AuthUser {
   user_id: string;
@@ -49,6 +50,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = () => {
+    // Plus de notifications pour ce compte sur cet appareil (sans attendre la réponse)
+    if (user) disablePush(user.token).catch(() => {});
     setUser(null);
     setCurrentLeague(null);
     setHasPronosState(false);

@@ -21,7 +21,7 @@ export default function ConfidentialitePage() {
 
       <h1 className="text-2xl font-bold text-gray-900 mb-2">🔒 Politique de confidentialité</h1>
       <p className="text-gray-500 text-sm mb-8">
-        Dernière mise à jour : septembre 2026
+        Dernière mise à jour : décembre 2026
       </p>
 
       <section className="space-y-10 text-gray-700 text-sm leading-relaxed">
@@ -71,6 +71,7 @@ export default function ConfidentialitePage() {
                   ["Mot de passe (hashé)", "Authentification sécurisée", "Exécution du contrat"],
                   ["Pronostics (prédictions saison & course)", "Calcul des scores, affichage du classement", "Exécution du contrat"],
                   ["Appartenance à un ski club (ligue)", "Fonctionnalités de groupe", "Exécution du contrat"],
+                  ["Abonnement aux notifications (adresse d'envoi technique fournie par le navigateur, type d'appareil) et préférences de notification", "Envoi des notifications que vous avez activées", "Consentement (activation dans Mon Compte, désactivable à tout moment)"],
                 ].map(([donnee, finalite, base], i) => (
                   <tr key={i} className="border-b border-gray-100 hover:bg-gray-50">
                     <td className="px-4 py-2.5 font-medium text-gray-800">{donnee}</td>
@@ -149,6 +150,10 @@ export default function ConfidentialitePage() {
             token JWT stocké dans le <em>localStorage</em> de votre navigateur, uniquement sur votre
             appareil. Ce token n&apos;est pas transmis à des tiers et est effacé à la déconnexion.
           </p>
+          <p className="mt-2">
+            Le <em>localStorage</em> garde aussi quelques réglages d&apos;affichage (ski club sélectionné,
+            messages déjà vus, appli installée ou non). Ils restent sur votre appareil.
+          </p>
         </div>
 
         {/* 7. Vos droits */}
@@ -200,6 +205,8 @@ export default function ConfidentialitePage() {
               { name: "Railway", role: "Hébergement du backend API", pays: "UE/US", lien: "https://railway.app/legal/privacy" },
               { name: "Vercel", role: "Hébergement du frontend", pays: "UE/US", lien: "https://vercel.com/legal/privacy-policy" },
               { name: "Brevo", role: "Envoi d'emails transactionnels", pays: "UE (🇫🇷)", lien: "https://www.brevo.com/legal/privacypolicy/" },
+              // Service choisi par le navigateur de l'appareil, pas par Clean Shot ; le contenu lui arrive chiffré
+              { name: "Google, Apple, Mozilla ou Microsoft", role: "Acheminement des notifications (selon votre navigateur), contenu chiffré", pays: "UE/US", lien: "https://developer.mozilla.org/fr/docs/Web/API/Push_API" },
             ].map(({ name, role, pays, lien }) => (
               <div key={name} className="flex items-start gap-3 py-2 border-b border-gray-100 last:border-0">
                 <div className="flex-1">
