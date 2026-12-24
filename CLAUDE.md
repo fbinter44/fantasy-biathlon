@@ -28,7 +28,7 @@ Stack: **FastAPI + Next.js + PostgreSQL (Supabase)**.
 ### Deployment
 
 - **Frontend**: Vercel — project setting *Root Directory* = `frontend` (no `vercel.json`)
-- **Backend**: Railway (`railway.json` at root, `requirements.txt`)
+- **Backend**: Railway, built by Railpack (`railpack.json` at root for the start command, `requirements.txt` installed automatically). Not `railway.json`: Railway stopped reading it (Config as Code) after 2027-01-01. Healthcheck path `/` and restart policy are set in the Railway dashboard.
 - **Database**: Supabase PostgreSQL — use the **Session pooler** connection string in `DATABASE_URL` (Railway is IPv4-only)
 
 ### Directory structure
