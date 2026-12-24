@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
@@ -6,6 +6,7 @@ import { SeasonProvider } from "@/context/SeasonContext";
 import Header from "@/components/Header";
 import AppGuard from "@/components/AppGuard";
 import RaceNotifications from "@/components/RaceNotifications";
+import ServiceWorkerSetup from "@/components/ServiceWorkerSetup";
 import Link from "next/link";
 
 const inter = Inter({
@@ -15,7 +16,13 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "Clean Shot",
-  description: "Fantasy Biathlon 2025/26",
+  description: "Fantasy Biathlon : pronostics de biathlon entre amis.",
+  // Appli ajoutée à l'écran d'accueil sur iPhone (le manifeste ne suffit pas à iOS)
+  appleWebApp: { capable: true, title: "Clean Shot", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({
@@ -52,6 +59,7 @@ export default function RootLayout({
             {/* Après le footer : l'espace réservé par le bandeau "En direct"
                 se place tout en bas, il ne cache donc ni la page ni le footer */}
             <RaceNotifications />
+            <ServiceWorkerSetup />
           </SeasonProvider>
         </AuthProvider>
       </body>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
 import { auth, classement, leagues, UserPublic } from "@/lib/api";
+import InstallAppCard from "@/components/InstallAppCard";
 
 // Valeur envoyée dans l'e-mail de feedback → libellé + style de la pastille
 const FEEDBACK_TYPES = [
@@ -235,6 +236,8 @@ export default function ComptePage() {
           </div>
         )}
       </section>
+
+      <InstallAppCard />
 
       <div className="grid gap-6 md:grid-cols-2 md:items-start">
         {/* ── Sécurité ───────────────────────────────────────── */}
