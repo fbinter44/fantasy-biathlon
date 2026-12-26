@@ -12,15 +12,10 @@ const PREFS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
   { key: "season_deadline", label: "📅 Date limite des pronos saison", hint: "Un rappel avant la clôture des pronos de la saison." },
 ];
 
-const BUTTON =
-  "inline-flex items-center justify-center gap-1.5 rounded-full bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:opacity-60";
-const SECONDARY =
-  "inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-600 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-60";
-
 /** État des notifications sur CET appareil (les préférences, elles, valent pour tous). */
 type DeviceState = "loading" | PushSupport | "denied" | "off" | "on";
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
+function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: () => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
@@ -28,14 +23,15 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: () =
       aria-checked={checked}
       aria-label={label}
       onClick={onChange}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${checked ? "bg-indigo-600" : "bg-gray-300"}`}
+      disabled={disabled}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${checked ? "bg-indigo-600" : "bg-gray-300"}`}
     >
       <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-5" : "translate-x-0.5"}`} />
     </button>
   );
 }
 
-/** Carte "Notifications" de Mon Compte : activation sur l'appareil, test, préférences. */
+/** Carte "Notifications" de Mon Compte : interrupteur de l'appareil, préférences. */
 export default function NotificationsCard({ token }: { token: string }) {
   const [publicKey, setPublicKey] = useState<string | null>(null); // null = pas encore chargé
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
@@ -77,18 +73,6 @@ export default function NotificationsCard({ token }: { token: string }) {
       setDevice("off");
     } catch {
       setMessage("❌ Désactivation impossible, réessaie.");
-    } finally { setBusy(false); }
-  }
-
-  async function test() {
-    setBusy(true); setMessage("");
-    try {
-      const { sent } = await notifications.test(token);
-      setMessage(sent > 0
-        ? `✅ Notification envoyée sur ${sent} appareil${sent > 1 ? "s" : ""}. Elle peut mettre quelques secondes à arriver.`
-        : "❌ Aucun appareil n'a pu la recevoir. Désactive puis réactive les notifications ici.");
-    } catch (e: unknown) {
-      setMessage(e instanceof Error ? `❌ ${e.message}` : "❌ Envoi impossible.");
     } finally { setBusy(false); }
   }
 
@@ -136,13 +120,23 @@ export default function NotificationsCard({ token }: { token: string }) {
             Les notifications sont bloquées pour Clean Shot. Autorise-les dans les réglages de ton navigateur ou de ton
             téléphone, puis recharge la page.
           </p>
-        ) : device === "off" ? (
-          <button onClick={enable} disabled={busy} className={BUTTON}>Activer les notifications</button>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-green-700 mr-1">✅ Activées</span>
-            <button onClick={test} disabled={busy} className={BUTTON}>M&apos;envoyer un test</button>
-            <button onClick={disable} disabled={busy} className={SECONDARY}>Désactiver</button>
+          <div className="flex items-center gap-3">
+            {/* Le texte dit ce que fait l'interrupteur, et le déclenche aussi */}
+            <button
+              type="button"
+              onClick={device === "on" ? disable : enable}
+              disabled={busy}
+              className="min-w-0 flex-1 text-left text-sm font-medium text-gray-700 disabled:opacity-60"
+            >
+              {device === "on" ? "Désactiver" : "Activer"}
+            </button>
+            <Toggle
+              checked={device === "on"}
+              onChange={device === "on" ? disable : enable}
+              disabled={busy}
+              label="Notifications sur cet appareil"
+            />
           </div>
         )}
         {message && <p className="mt-2 text-sm text-gray-700">{message}</p>}
@@ -153,7 +147,7 @@ export default function NotificationsCard({ token }: { token: string }) {
         <div className="mt-4">
           <p className="text-xs font-medium uppercase tracking-wide text-gray-500 mb-1">Ce que tu veux recevoir</p>
           <p className="text-xs text-gray-500 mb-2">
-            Valable sur tous tes appareils. Le récap du week-end et le rappel des pronos saison arrivent bientôt.
+            Valable sur tous tes appareils.
           </p>
           <ul className="divide-y divide-indigo-100 rounded-xl bg-white px-4">
             {PREFS.map(({ key, label, hint }) => (

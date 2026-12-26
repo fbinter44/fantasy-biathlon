@@ -58,11 +58,16 @@ class Context:
         self.client = client
 
     @cached_property
-    def races(self) -> list:
-        """Toutes les courses de la saison (calendrier en cache, rafraîchi
-        selon les règles habituelles)."""
+    def venues(self) -> list:
+        """Les week-ends de la saison (calendrier en cache, rafraîchi selon
+        les règles habituelles)."""
         self.client.competitions.load_venues()
-        return [ep for venue in self.client.competitions.venues for ep in venue.epreuves]
+        return self.client.competitions.venues
+
+    @cached_property
+    def races(self) -> list:
+        """Toutes les courses de la saison."""
+        return [ep for venue in self.venues for ep in venue.epreuves]
 
     @cached_property
     def recipients(self) -> dict[str, NotificationPrefs]:
@@ -76,12 +81,17 @@ class Context:
         return get_all_race_pronostics(self.settings, self.settings.ibu_season_code)
 
     @cached_property
+    def clubs(self) -> list[tuple[str, set[str]]]:
+        """Ski clubs : (nom, membres)."""
+        return [
+            (league.get("name", ""), set(parse_members(league.get("members", ""))))
+            for league in get_all_leagues(self.settings)
+        ]
+
+    @cached_property
     def club_members(self) -> set[str]:
         """Joueurs membres d'au moins un ski club."""
-        members: set[str] = set()
-        for league in get_all_leagues(self.settings):
-            members.update(parse_members(league.get("members", "")))
-        return members
+        return set().union(*(members for _, members in self.clubs))
 
 
 @dataclass(frozen=True)
@@ -94,8 +104,9 @@ class Event:
 
 Detector = Callable[[Context], Iterable[Event]]
 
-# None → détecteurs par défaut (backend/services/race_notifications.py),
-# chargés à la première utilisation pour éviter un import circulaire.
+# None → détecteurs par défaut (backend/services/race_notifications.py et
+# recap_notifications.py), chargés à la première utilisation pour éviter un
+# import circulaire.
 DETECTORS: list[Detector] | None = None
 
 # Évènements déjà traités par ce processus
@@ -106,7 +117,8 @@ def _detectors() -> list[Detector]:
     if DETECTORS is not None:
         return DETECTORS
     from backend.services.race_notifications import RACE_DETECTORS
-    return RACE_DETECTORS
+    from backend.services.recap_notifications import RECAP_DETECTORS
+    return RACE_DETECTORS + RECAP_DETECTORS
 
 
 def send_once(key: str, notif: Notification, settings: Settings) -> bool:

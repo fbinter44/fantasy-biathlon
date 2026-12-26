@@ -122,7 +122,8 @@ def test_nothing_happens_without_detectors_or_keys(env, monkeypatch):
     assert notifier.run_once(settings=SETTINGS) == 0
 
 
-def test_default_detectors_are_the_race_ones(monkeypatch):
+def test_default_detectors(monkeypatch):
     from backend.services.race_notifications import RACE_DETECTORS
+    from backend.services.recap_notifications import RECAP_DETECTORS
     monkeypatch.setattr(notifier, "DETECTORS", None)
-    assert notifier._detectors() == RACE_DETECTORS
+    assert notifier._detectors() == RACE_DETECTORS + RECAP_DETECTORS

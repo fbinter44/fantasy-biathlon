@@ -138,7 +138,12 @@ def classement_evolution(
     season: str = Query(None),
     settings: Settings = Depends(get_settings),
 ):
-    s = season or settings.ibu_season_code
+    return evolution_ranking(settings, season or settings.ibu_season_code)
+
+
+def evolution_ranking(settings: Settings, s: str) -> list[VenueEvolution]:
+    """Classement global après chaque week-end terminé (mis en cache). Utilisé
+    aussi par le récap du week-end (backend/services/recap_notifications.py)."""
     users = get_all_users(settings)
     all_member_ids = [u["user_id"] for u in users]
     username_map = {u["user_id"]: u["username"] for u in users}

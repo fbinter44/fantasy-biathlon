@@ -509,9 +509,6 @@ export const notifications = {
       headers: authHeaders(token),
       body: JSON.stringify({ endpoint }),
     }),
-
-  test: (token: string) =>
-    request<{ sent: number }>("/notifications/test", { method: "POST", headers: authHeaders(token) }),
 };
 
 // --- Calendrier & Résultats ---

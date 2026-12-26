@@ -35,7 +35,3 @@ class PushSubscriptionBody(BaseModel):
 
 class PushEndpointBody(BaseModel):
     endpoint: str = Field(min_length=1, max_length=1000)
-
-
-class TestResult(BaseModel):
-    sent: int  # appareils qui ont reçu la notification de test

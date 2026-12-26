@@ -38,7 +38,7 @@ export default function InstallAppCard() {
           <p className="text-sm text-gray-600">
             {state === "installed"
               ? "✅ L'appli est installée sur cet appareil."
-              : "Installe Clean Shot sur ton écran d'accueil : elle s'ouvre en plein écran, comme une vraie appli."}
+              : "Ajoute Clean Shot à ton écran d'accueil pour l'ouvrir en un clic, sans passer par le navigateur."}
           </p>
         </div>
       </div>

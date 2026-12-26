@@ -45,7 +45,7 @@ export default function InstallPrompt() {
             <img src="/icons/icon-192.png" alt="" width={44} height={44} className="shrink-0 rounded-xl border border-gray-100" />
             <div className="min-w-0">
               <p className="font-semibold text-gray-900">Installe l&apos;appli Clean Shot</p>
-              <p className="text-sm text-gray-600">Sur ton écran d&apos;accueil, en plein écran, comme une vraie appli.</p>
+              <p className="text-sm text-gray-600">Ouvre-la en un clic depuis ton écran d&apos;accueil, sans passer par le navigateur.</p>
             </div>
           </div>
           <button
