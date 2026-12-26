@@ -2,10 +2,15 @@
 Planificateur des notifications push.
 
 Un thread du backend se réveille toutes les CHECK_INTERVAL_SECONDS et demande
-à chaque détecteur (DETECTORS) quelles notifications envoyer maintenant :
-course imminente, résultats publiés… Chaque notification est réservée en
-base (notifications_sent) avant l'envoi : jamais deux fois la même, même si
-deux backends tournent en même temps pendant un déploiement.
+à chaque détecteur (DETECTORS) quels évènements ont lieu maintenant : course
+dans 1 h, départ, résultats officiels… Les détecteurs ne lisent que le
+calendrier IBU (en cache) : la base n'est lue que si un évènement est à
+traiter, c'est-à-dire autour des courses. Le reste du temps, aucune requête.
+
+Chaque notification est réservée en base (notifications_sent) avant l'envoi :
+jamais deux fois la même, même si deux backends tournent en même temps
+pendant un déploiement. Un évènement traité est en plus mémorisé par le
+processus (_handled), pour ne pas le revérifier en base à chaque passage.
 
 Activé seulement si NOTIFICATIONS_SCHEDULER=1 (à régler sur Railway
 uniquement) : un backend local utilise la même base que la prod et
@@ -16,13 +21,17 @@ import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import cached_property
 from typing import Callable, Iterable
 
 from backend.config import Settings, get_settings
 from backend.models.notifications import NotificationPrefs
-from backend.services.db import claim_notification, get_push_recipients
+from backend.services.db import (
+    claim_notification, get_all_leagues, get_all_race_pronostics, get_push_recipients,
+)
 from backend.services.push import push_configured, send_to_user
 from core.ibu.client import IBUClient
+from utils.sheets import parse_members
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -32,7 +41,6 @@ FIRST_CHECK_DELAY_SECONDS = 60  # laisse le préchauffage du démarrage finir
 
 @dataclass(frozen=True)
 class Notification:
-    key: str        # évènement, identique pour tous les joueurs (ex. "results:<race_id>")
     user_id: str
     title: str
     body: str
@@ -40,25 +48,71 @@ class Notification:
     tag: str | None = None  # même tag = remplace la notification précédente sur l'appareil
 
 
-@dataclass
 class Context:
-    """Ce dont un détecteur a besoin, chargé une fois par passage."""
-    now: datetime
-    settings: Settings
-    client: IBUClient
-    recipients: dict[str, NotificationPrefs]  # joueurs avec un appareil abonné
+    """Ce dont un détecteur a besoin pendant un passage. Tout est chargé à la
+    première utilisation : un passage sans évènement ne touche pas à la base."""
+
+    def __init__(self, now: datetime, settings: Settings, client: IBUClient):
+        self.now = now
+        self.settings = settings
+        self.client = client
+
+    @cached_property
+    def races(self) -> list:
+        """Toutes les courses de la saison (calendrier en cache, rafraîchi
+        selon les règles habituelles)."""
+        self.client.competitions.load_venues()
+        return [ep for venue in self.client.competitions.venues for ep in venue.epreuves]
+
+    @cached_property
+    def recipients(self) -> dict[str, NotificationPrefs]:
+        """Joueurs avec au moins un appareil abonné → leurs préférences."""
+        rows = get_push_recipients(self.settings)
+        return {uid: NotificationPrefs(**(prefs or {})) for uid, prefs in rows.items()}
+
+    @cached_property
+    def race_pronos(self) -> dict[str, dict[str, str]]:
+        """{user_id: {race_id: ibu_id}} pour la saison."""
+        return get_all_race_pronostics(self.settings, self.settings.ibu_season_code)
+
+    @cached_property
+    def club_members(self) -> set[str]:
+        """Joueurs membres d'au moins un ski club."""
+        members: set[str] = set()
+        for league in get_all_leagues(self.settings):
+            members.update(parse_members(league.get("members", "")))
+        return members
 
 
-Detector = Callable[[Context], Iterable[Notification]]
+@dataclass(frozen=True)
+class Event:
+    """Un évènement à notifier (ex. "results:<race_id>"). `build` calcule les
+    notifications, et c'est lui seul qui lit la base."""
+    key: str
+    build: Callable[[Context], Iterable[Notification]]
 
-# Détecteurs branchés à l'étape 4 (rappel avant course, départ, résultats…)
-DETECTORS: list[Detector] = []
+
+Detector = Callable[[Context], Iterable[Event]]
+
+# None → détecteurs par défaut (backend/services/race_notifications.py),
+# chargés à la première utilisation pour éviter un import circulaire.
+DETECTORS: list[Detector] | None = None
+
+# Évènements déjà traités par ce processus
+_handled: set[str] = set()
 
 
-def send_once(notif: Notification, settings: Settings) -> bool:
+def _detectors() -> list[Detector]:
+    if DETECTORS is not None:
+        return DETECTORS
+    from backend.services.race_notifications import RACE_DETECTORS
+    return RACE_DETECTORS
+
+
+def send_once(key: str, notif: Notification, settings: Settings) -> bool:
     """Envoie la notification si elle n'est pas déjà partie. Réservée avant
     l'envoi : en cas d'échec d'envoi elle est perdue, plutôt qu'envoyée deux fois."""
-    if not claim_notification(notif.key, notif.user_id, settings):
+    if not claim_notification(key, notif.user_id, settings):
         return False
     send_to_user(notif.user_id, notif.title, notif.body, settings, url=notif.url, tag=notif.tag)
     return True
@@ -67,26 +121,35 @@ def send_once(notif: Notification, settings: Settings) -> bool:
 def run_once(now: datetime | None = None, settings: Settings | None = None) -> int:
     """Un passage : retourne le nombre de notifications envoyées."""
     settings = settings or get_settings()
-    if not DETECTORS or not push_configured(settings):
-        return 0
-    rows = get_push_recipients(settings)
-    if not rows:
+    detectors = _detectors()
+    if not detectors or not push_configured(settings):
         return 0
     ctx = Context(
         now=now or datetime.now(timezone.utc),
         settings=settings,
         client=IBUClient(season_code=settings.ibu_season_code),
-        recipients={uid: NotificationPrefs(**(prefs or {})) for uid, prefs in rows.items()},
     )
-    sent = 0
-    for detector in DETECTORS:
+
+    events: list[Event] = []
+    for detector in detectors:
         try:
-            for notif in detector(ctx):
-                if notif.user_id in ctx.recipients and send_once(notif, settings):
-                    sent += 1
+            events.extend(e for e in detector(ctx) if e.key not in _handled)
         except Exception:
             # Un détecteur en panne ne doit pas bloquer les autres
             _logger.exception("🔔 Détecteur %s en échec", getattr(detector, "__name__", detector))
+    if not events:
+        return 0
+
+    sent = 0
+    for event in events:
+        try:
+            for notif in event.build(ctx):
+                if notif.user_id in ctx.recipients and send_once(event.key, notif, settings):
+                    sent += 1
+            _handled.add(event.key)
+        except Exception:
+            # Repris au passage suivant ; les notifications déjà parties sont réservées
+            _logger.exception("🔔 Évènement %s en échec", event.key)
     if sent:
         _logger.info("🔔 %d notification(s) envoyée(s)", sent)
     return sent

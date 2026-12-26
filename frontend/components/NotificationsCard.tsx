@@ -153,8 +153,7 @@ export default function NotificationsCard({ token }: { token: string }) {
         <div className="mt-4">
           <p className="text-xs font-medium uppercase tracking-wide text-gray-500 mb-1">Ce que tu veux recevoir</p>
           <p className="text-xs text-gray-500 mb-2">
-            Valable sur tous tes appareils. Les notifications de course arrivent très bientôt : pour l&apos;instant,
-            seul le test fonctionne.
+            Valable sur tous tes appareils. Le récap du week-end et le rappel des pronos saison arrivent bientôt.
           </p>
           <ul className="divide-y divide-indigo-100 rounded-xl bg-white px-4">
             {PREFS.map(({ key, label, hint }) => (
