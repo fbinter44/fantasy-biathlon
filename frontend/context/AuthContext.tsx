@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, useEffect, ReactNode } from "react";
 import { invalidateApiCache } from "@/lib/api";
 import { disablePush } from "@/lib/push";
 
@@ -61,11 +61,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     invalidateApiCache(); // rien ne doit rester d'un compte à l'autre sur le même appareil
   };
 
-  const selectLeague = (league: CurrentLeague | null) => {
+  // Stable : utilisable dans les dépendances d'un useEffect (ClubPicker)
+  const selectLeague = useCallback((league: CurrentLeague | null) => {
     setCurrentLeague(league);
     if (league) localStorage.setItem("currentLeague", JSON.stringify(league));
     else localStorage.removeItem("currentLeague");
-  };
+  }, []);
 
   const setHasPronos = (value: boolean) => {
     setHasPronosState(value);

@@ -15,6 +15,7 @@ import { realTop10, ordinal } from "@/lib/seasonPicks";
 import SeasonGuard from "@/components/SeasonGuard";
 import Flag from "@/components/Flag";
 import RaceStatusBadge from "@/components/RaceStatusBadge";
+import ClubPicker from "@/components/ClubPicker";
 
 type View = "saison" | "courses";
 type Mode = "top5h" | "top5f" | "globesh" | "globesf";
@@ -467,11 +468,7 @@ function PronosSkiClubContent() {
         </div>
       </div>
 
-      {!currentLeague && (
-        <div className="mb-6 p-4 bg-blue-50 border-l-4 border-blue-400 rounded-xl text-blue-800 text-sm">
-          <b>ℹ️</b> Sélectionne un ski club pour voir les pronos de ta ligue.
-        </div>
-      )}
+      {!currentLeague && <ClubPicker message="Choisis le ski club dont tu veux voir les pronos :" />}
 
       {/* ── Vue Courses ── */}
       {view === "courses" && currentLeague && (
