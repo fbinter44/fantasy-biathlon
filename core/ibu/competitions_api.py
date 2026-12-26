@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json
 
 from utils.cache_helpers import (
-    CACHE_VENUES_DIR, CACHE_RESULTS_DIR, RESULTS_WINDOW_HOURS,
+    CACHE_VENUES_DIR, CACHE_RESULTS_DIR, RESULTS_WINDOW_HOURS, RACE_SOON_HOURS,
     should_refresh_calendar, should_refresh_race_results, save_pickle_atomic,
 )
 from utils.ibu_http import fetch_json
@@ -235,12 +235,14 @@ class CompetitionVenue:
 
         venue_start = min((e.start_time for e in cached_epreuves), default=None)
         live_races = any(e.is_active() for e in cached_epreuves)
+        now = datetime.now(timezone.utc)
+        race_soon = any(now < e.start_time <= now + timedelta(hours=RACE_SOON_HOURS) for e in cached_epreuves)
 
         # 2) Cache utilisable : venue passée (figée), ou pas encore due à un refresh
         if (
             not force_refresh
             and cached_epreuves
-            and not should_refresh_calendar(venue_start, cache_timestamp, live_races=live_races)
+            and not should_refresh_calendar(venue_start, cache_timestamp, live_races=live_races, race_soon=race_soon)
         ):
             self.epreuves = cached_epreuves
         # 3) Sinon → requête à l'API et mise à jour du cache

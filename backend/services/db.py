@@ -424,6 +424,39 @@ def delete_push_subscription(endpoint: str, settings: Settings, user_id: str | N
 _PREF_COLUMNS = ("race_reminder", "race_start", "results", "weekend_recap", "season_deadline")
 
 
+def get_push_recipients(settings: Settings) -> dict[str, dict | None]:
+    """Joueurs avec au moins un appareil abonné → leurs préférences (None :
+    jamais réglées, valeurs par défaut)."""
+    with _conn(settings) as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                f"""
+                SELECT DISTINCT s.user_id, {', '.join(f'p.{c}' for c in _PREF_COLUMNS)},
+                       p.user_id IS NOT NULL AS has_prefs
+                FROM push_subscriptions s
+                LEFT JOIN notification_prefs p ON p.user_id = s.user_id
+                """
+            )
+            return {
+                r["user_id"]: ({c: r[c] for c in _PREF_COLUMNS} if r["has_prefs"] else None)
+                for r in cur.fetchall()
+            }
+
+
+def claim_notification(key: str, user_id: str, settings: Settings) -> bool:
+    """Réserve l'envoi d'une notification (key = évènement, ex.
+    "results:BT2627SWRLCP04SMSP"). True si c'est la première fois : deux
+    backends en même temps (déploiement) ne l'enverront donc qu'une fois."""
+    with _conn(settings) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO notifications_sent (key, user_id) VALUES (%s, %s) "
+                "ON CONFLICT DO NOTHING RETURNING 1",
+                (key, user_id),
+            )
+            return cur.fetchone() is not None
+
+
 def get_notification_prefs(user_id: str, settings: Settings) -> dict | None:
     with _conn(settings) as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:

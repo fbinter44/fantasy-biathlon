@@ -22,6 +22,11 @@ LIVE_REFRESH_MINUTES = 15
 EMPTY_RESULTS_RETRY_MINUTES = 5  # course finie mais résultats pas encore publiés
 RESULTS_WINDOW_HOURS = 8
 STANDINGS_WINDOW_HOURS = 6
+# Dans les RACE_SOON_HOURS avant une course, horaires revérifiés toutes les
+# RACE_SOON_REFRESH_MINUTES : un départ avancé ou retardé par l'IBU doit être
+# connu à temps (rappel "départ dans 1 h", verrouillage des pronos course).
+RACE_SOON_HOURS = 24
+RACE_SOON_REFRESH_MINUTES = 60
 
 
 def cache_path(dir, file):
@@ -115,6 +120,8 @@ def should_refresh_calendar(
     refresh_interval_hours: float = 24,
     live_races: bool = False,
     live_interval_minutes: float = LIVE_REFRESH_MINUTES,
+    race_soon: bool = False,
+    soon_interval_minutes: float = RACE_SOON_REFRESH_MINUTES,
 ) -> bool:
     """
     Fraîcheur du calendrier d'une venue (liste de courses + horaires + statuts
@@ -125,7 +132,10 @@ def should_refresh_calendar(
       encore OFFICIAL) → refresh fréquent (toutes les `live_interval_minutes`) :
       c'est le calendrier qui porte le statut "en direct / provisoire /
       officiel" de chaque course.
-    - Venue déjà passée (et plus aucune course active) → jamais de refresh.
+    - `race_soon` (une course part dans les RACE_SOON_HOURS) → refresh toutes
+      les `soon_interval_minutes`, y compris entre deux courses d'un même
+      week-end (venue déjà commencée).
+    - Venue déjà passée (et plus aucune course active ni imminente) → jamais de refresh.
     - Venue à venir → refresh périodique (toutes les `refresh_interval_hours`)
       pour absorber un ajustement d'horaire annoncé par l'IBU.
     """
@@ -133,6 +143,9 @@ def should_refresh_calendar(
 
     if live_races:
         return cache_timestamp is None or now >= cache_timestamp + timedelta(minutes=live_interval_minutes)
+
+    if race_soon:
+        return cache_timestamp is None or now >= cache_timestamp + timedelta(minutes=soon_interval_minutes)
 
     if venue_start is not None and now >= venue_start:
         return False

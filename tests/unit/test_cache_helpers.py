@@ -108,6 +108,16 @@ class TestShouldRefreshCalendar:
         assert should_refresh_calendar(ago(days=1), ago(minutes=16), live_races=True) is True
         assert should_refresh_calendar(ago(days=1), ago(minutes=5), live_races=True) is False
 
+    def test_race_soon_refreshes_hourly_even_between_races_of_a_weekend(self):
+        """Course dans les 24 h → horaires revérifiés toutes les heures, même
+        si la venue a déjà commencé (course du lendemain dans le même week-end)."""
+        assert should_refresh_calendar(ago(days=1), ago(minutes=61), race_soon=True) is True
+        assert should_refresh_calendar(ago(days=1), ago(minutes=30), race_soon=True) is False
+        assert should_refresh_calendar(hence(hours=10), ago(minutes=61), race_soon=True) is True
+
+    def test_started_venue_without_race_soon_stays_frozen(self):
+        assert should_refresh_calendar(ago(days=1), ago(hours=5), race_soon=False) is False
+
 
 # ─── should_refresh_race_results ──────────────────────────────────────────────
 

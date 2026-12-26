@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { auth, pronostics, ApiError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { useSeason } from "@/context/SeasonContext";
+import { homePath } from "@/lib/home";
 import Logo from "@/components/Logo";
 
 type Tab = "login" | "register";
@@ -12,10 +14,11 @@ type Tab = "login" | "register";
 export default function LoginPage() {
   const router = useRouter();
   const { user, signIn, setHasPronos } = useAuth();
+  const { isOffSeason } = useSeason();
 
   useEffect(() => {
-    if (user) router.push("/ligues");
-  }, [user, router]);
+    if (user) router.push(homePath(isOffSeason));
+  }, [user, router, isOffSeason]);
 
   const [tab, setTab] = useState<Tab>("login");
   const [error, setError] = useState("");

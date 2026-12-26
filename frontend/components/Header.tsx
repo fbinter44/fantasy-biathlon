@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useSeason } from "@/context/SeasonContext";
 import { leagues, LeagueListItem } from "@/lib/api";
+import { homePath } from "@/lib/home";
 import Logo from "@/components/Logo";
 
 interface NavEntry { href: string; icon: string; label: string; description: string; }
@@ -285,7 +286,7 @@ function MobileSectionButton({
 
 export default function Header() {
   const { user, currentLeague, selectLeague, hasPronos, signOut } = useAuth();
-  const { selected, setSelected, defaultSeason, availableSeasons, isReadOnly, isFutureSeason } = useSeason();
+  const { selected, setSelected, defaultSeason, availableSeasons, isReadOnly, isFutureSeason, isOffSeason } = useSeason();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -357,7 +358,7 @@ export default function Header() {
 
           {/* Logo + sélecteur de saison */}
           <div className="flex items-center gap-3 shrink-0">
-            <Link href="/ligues" aria-label="Clean Shot — accueil">
+            <Link href={homePath(isOffSeason)} aria-label="Clean Shot — accueil">
               <Logo height={36} />
             </Link>
             {availableSeasons.length > 1 && (

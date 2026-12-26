@@ -89,3 +89,14 @@ CREATE TABLE IF NOT EXISTS notification_prefs (
 -- aucun accès ; seul le backend, connecté en direct à Postgres, les lit.
 ALTER TABLE push_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notification_prefs ENABLE ROW LEVEL SECURITY;
+
+-- Notifications déjà envoyées : une par (évènement, joueur). Garantit qu'une
+-- notification ne part qu'une fois, même si deux backends tournent en même
+-- temps (déploiement). Purgeable sans risque au-delà de quelques jours.
+CREATE TABLE IF NOT EXISTS notifications_sent (
+    key     TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (key, user_id)
+);
+ALTER TABLE notifications_sent ENABLE ROW LEVEL SECURITY;
